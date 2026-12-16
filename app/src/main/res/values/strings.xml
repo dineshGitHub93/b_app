@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">ZestPOS</string>
+    <string name="nav_pos">Billing</string>
+    <string name="nav_inventory">Inventory</string>
+    <string name="nav_reports">Reports</string>
+    <string name="nav_settings">Settings</string>
+    <string name="admin_locked_title">Admin Access Required</string>
+    <string name="admin_locked_subtitle">Enter your Admin PIN to manage inventory, view reports, or change shop settings.</string>
+    <string name="unlock_admin">Unlock Admin</string>
+    <string name="lock_admin">Lock Admin</string>
+    <string name="checkout_title">Quick Checkout</string>
+    <string name="print_receipt">Print Receipt</string>
+    <string name="export_daily_csv">Export Daily CSV</string>
+    <string name="share_daily_csv">Share CSV</string>
+    <string name="bluetooth_printer">Bluetooth Printer</string>
+    <string name="offline_ready">Offline Ready</string>
+</resources>

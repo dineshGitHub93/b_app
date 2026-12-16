@@ -1,0 +1,6 @@
+{
+  "name": "ZestPOS",
+  "description": "Offline small-shop POS billing app with product category icons, Bluetooth thermal receipt printing, inventory tracking, admin PIN lock, dark mode, and daily sales CSV export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

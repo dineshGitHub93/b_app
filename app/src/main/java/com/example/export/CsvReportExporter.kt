@@ -1,0 +1,135 @@
+package com.example.export
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import com.example.data.local.SaleWithItems
+import com.example.data.preferences.ShopSettings
+import com.example.util.MoneyUtils
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object CsvReportExporter {
+
+    fun buildDailySalesCsv(
+        dateKey: String,
+        sales: List<SaleWithItems>,
+        settings: ShopSettings
+    ): String {
+        val totalOrders = sales.size
+        val totalItems = sales.sumOf { it.sale.itemCount }
+        val grossSubtotal = sales.sumOf { it.sale.subtotalCents }
+        val totalDiscount = sales.sumOf { it.sale.discountCents }
+        val totalTax = sales.sumOf { it.sale.taxCents }
+        val totalRevenue = sales.sumOf { it.sale.totalCents }
+        val cashTotal = sales.filter { it.sale.paymentMethod == "CASH" }.sumOf { it.sale.totalCents }
+        val cardTotal = sales.filter { it.sale.paymentMethod == "CARD" }.sumOf { it.sale.totalCents }
+        val upiTotal = sales.filter { it.sale.paymentMethod == "UPI" }.sumOf { it.sale.totalCents }
+        val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+        return buildString {
+            appendLine("Daily Sales Summary Report")
+            appendLine("Shop Name,${csvEscape(settings.shopName)}")
+            appendLine("Report Date,${csvEscape(dateKey)}")
+            appendLine("Currency,${csvEscape(settings.currencySymbol)}")
+            appendLine("Total Orders,$totalOrders")
+            appendLine("Total Items Sold,$totalItems")
+            appendLine("Gross Subtotal,${MoneyUtils.formatPlainDecimal(grossSubtotal)}")
+            appendLine("Total Discounts,${MoneyUtils.formatPlainDecimal(totalDiscount)}")
+            appendLine("Total Tax,${MoneyUtils.formatPlainDecimal(totalTax)}")
+            appendLine("Net Sales Revenue,${MoneyUtils.formatPlainDecimal(totalRevenue)}")
+            appendLine("Cash Sales,${MoneyUtils.formatPlainDecimal(cashTotal)}")
+            appendLine("Card Sales,${MoneyUtils.formatPlainDecimal(cardTotal)}")
+            appendLine("UPI / Digital Sales,${MoneyUtils.formatPlainDecimal(upiTotal)}")
+            appendLine()
+            appendLine("Receipt Number,Time,Payment Method,Item Name,Category,Quantity,Unit Price,Line Total,Receipt Discount,Receipt Tax,Receipt Total,Printed Via BT")
+
+            for (entry in sales) {
+                val sale = entry.sale
+                val timeStr = timeFmt.format(Date(sale.timestampMillis))
+                if (entry.items.isEmpty()) {
+                    appendLine(
+                        listOf(
+                            csvEscape(sale.receiptNumber),
+                            csvEscape(timeStr),
+                            csvEscape(sale.paymentMethod),
+                            "",
+                            "",
+                            "0",
+                            "0.00",
+                            "0.00",
+                            MoneyUtils.formatPlainDecimal(sale.discountCents),
+                            MoneyUtils.formatPlainDecimal(sale.taxCents),
+                            MoneyUtils.formatPlainDecimal(sale.totalCents),
+                            sale.printedViaBt.toString()
+                        ).joinToString(",")
+                    )
+                } else {
+                    entry.items.forEachIndexed { idx, item ->
+                        appendLine(
+                            listOf(
+                                csvEscape(sale.receiptNumber),
+                                csvEscape(timeStr),
+                                csvEscape(sale.paymentMethod),
+                                csvEscape(item.productName),
+                                csvEscape(item.categoryName),
+                                item.quantity.toString(),
+                                MoneyUtils.formatPlainDecimal(item.unitPriceCents),
+                                MoneyUtils.formatPlainDecimal(item.lineTotalCents),
+                                if (idx == 0) MoneyUtils.formatPlainDecimal(sale.discountCents) else "0.00",
+                                if (idx == 0) MoneyUtils.formatPlainDecimal(sale.taxCents) else "0.00",
+                                if (idx == 0) MoneyUtils.formatPlainDecimal(sale.totalCents) else "0.00",
+                                sale.printedViaBt.toString()
+                            ).joinToString(",")
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun writeCsvToUri(context: Context, uri: Uri, csvContent: String): Boolean {
+        return try {
+            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(csvContent.toByteArray(Charsets.UTF_8))
+                stream.flush()
+            } != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun createShareIntent(context: Context, dateKey: String, csvContent: String): Intent? {
+        return try {
+            val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
+            val file = File(reportsDir, "ZestPOS_Sales_$dateKey.csv")
+            file.writeText(csvContent, Charsets.UTF_8)
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                putExtra(Intent.EXTRA_SUBJECT, "ZestPOS Daily Sales Report ($dateKey)")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            Intent.createChooser(sendIntent, "Share Daily Sales CSV")
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun csvEscape(raw: String): String {
+        val needsQuotes = raw.contains(",") || raw.contains("\"") || raw.contains("\n")
+        return if (needsQuotes) {
+            "\"${raw.replace("\"", "\"\"")}\""
+        } else {
+            raw
+        }
+    }
+}
