@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.printing.EscPosReceiptBuilder
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -85,6 +88,8 @@ fun ReportsScreen(
     val totalItems = remember(salesForDate) { salesForDate.sumOf { it.sale.itemCount } }
     val avgBill = if (totalOrders > 0) totalRevenue / totalOrders else 0L
     val totalDiscounts = remember(salesForDate) { salesForDate.sumOf { it.sale.discountCents } }
+    val totalGst = remember(salesForDate) { salesForDate.sumOf { it.sale.taxCents } }
+    val cur = settings.currencySymbol
 
     val cashTotal = remember(salesForDate) {
         salesForDate.filter { it.sale.paymentMethod == "CASH" }.sumOf { it.sale.totalCents }
@@ -122,10 +127,10 @@ fun ReportsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("Daily Sales Report", style = MaterialTheme.typography.headlineSmall)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Sales Report", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Offline sales ledger & CSV export",
+                        "Daily sales, GST & CSV export",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -166,7 +171,8 @@ fun ReportsScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = selectedDateKey,
+                            text = if (selectedDateKey == todayKey) MoneyUtils.formatDisplayDate(selectedDateKey)
+                            else "${salesForDate.size} bill${if (salesForDate.size == 1) "" else "s"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -181,36 +187,51 @@ fun ReportsScreen(
             }
         }
 
-        // Tri-Color KPI Summary Cards
+        // KPI cards: 2 x 2 so amounts have room on phones
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ReportKpiCard(
-                    title = "Net Revenue",
-                    value = MoneyUtils.formatMoney(totalRevenue, settings.currencySymbol),
-                    subtitle = "$totalOrders bills",
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary,
-                    modifier = Modifier.weight(1.2f)
-                )
-                ReportKpiCard(
-                    title = "Items Sold",
-                    value = "$totalItems",
-                    subtitle = "Avg ${MoneyUtils.formatMoney(avgBill, settings.currencySymbol)}",
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                ReportKpiCard(
-                    title = "Discounts",
-                    value = MoneyUtils.formatMoney(totalDiscounts, settings.currencySymbol),
-                    subtitle = "Applied",
-                    containerColor = MaterialTheme.colorScheme.tertiary,
-                    contentColor = MaterialTheme.colorScheme.onTertiary,
-                    modifier = Modifier.weight(1f)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ReportKpiCard(
+                        title = "Net sales",
+                        value = MoneyUtils.formatMoneyShort(totalRevenue, cur),
+                        subtitle = "$totalOrders bill${if (totalOrders == 1) "" else "s"}",
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ReportKpiCard(
+                        title = "GST collected",
+                        value = MoneyUtils.formatMoneyShort(totalGst, cur),
+                        subtitle = "CGST + SGST",
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ReportKpiCard(
+                        title = "Items sold",
+                        value = "$totalItems",
+                        subtitle = "Avg bill ${MoneyUtils.formatMoneyShort(avgBill, cur)}",
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ReportKpiCard(
+                        title = "Discounts",
+                        value = MoneyUtils.formatMoneyShort(totalDiscounts, cur),
+                        subtitle = "Given today",
+                        containerColor = MaterialTheme.colorScheme.tertiary,
+                        contentColor = MaterialTheme.colorScheme.onTertiary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -233,28 +254,16 @@ fun ReportsScreen(
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         if (totalRevenue > 0) {
-                            if (cashTotal > 0) {
+                            listOf(
+                                upiTotal to MaterialTheme.colorScheme.tertiary,
+                                cashTotal to MaterialTheme.colorScheme.secondary,
+                                cardTotal to MaterialTheme.colorScheme.primary
+                            ).filter { it.first > 0 }.forEach { (amount, color) ->
                                 Box(
                                     Modifier
-                                        .weight(cashTotal / safeTotal)
+                                        .weight(amount / safeTotal)
                                         .fillMaxSize()
-                                        .background(MaterialTheme.colorScheme.secondary)
-                                )
-                            }
-                            if (cardTotal > 0) {
-                                Box(
-                                    Modifier
-                                        .weight(cardTotal / safeTotal)
-                                        .fillMaxSize()
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                            }
-                            if (upiTotal > 0) {
-                                Box(
-                                    Modifier
-                                        .weight(upiTotal / safeTotal)
-                                        .fillMaxSize()
-                                        .background(MaterialTheme.colorScheme.tertiary)
+                                        .background(color)
                                 )
                             }
                         }
@@ -264,9 +273,9 @@ fun ReportsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        PaymentLegendItem("Cash", cashTotal, settings.currencySymbol, MaterialTheme.colorScheme.secondary)
-                        PaymentLegendItem("Card", cardTotal, settings.currencySymbol, MaterialTheme.colorScheme.primary)
-                        PaymentLegendItem("UPI", upiTotal, settings.currencySymbol, MaterialTheme.colorScheme.tertiary)
+                        PaymentLegendItem("UPI", upiTotal, cur, MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                        PaymentLegendItem("Cash", cashTotal, cur, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                        PaymentLegendItem("Card", cardTotal, cur, MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                     }
                 }
             }
@@ -280,9 +289,9 @@ fun ReportsScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Export Daily Sales Report", style = MaterialTheme.typography.titleMedium)
+                    Text("Export for accounts / GST filing", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Save or share itemized CSV for $selectedDateKey (${salesForDate.size} receipts)",
+                        "Item-wise CSV with taxable value, CGST & SGST (${salesForDate.size} bills)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -305,20 +314,20 @@ fun ReportsScreen(
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.export_daily_csv))
+                            Text(stringResource(R.string.export_daily_csv), maxLines = 1)
                         }
 
                         OutlinedButton(
                             onClick = onShareCsv,
                             modifier = Modifier
-                                .weight(0.85f)
+                                .weight(1f)
                                 .height(48.dp)
                                 .testTag("share_csv_button"),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.share_daily_csv))
+                            Text(stringResource(R.string.share_daily_csv), maxLines = 1)
                         }
                     }
                 }
@@ -345,11 +354,20 @@ fun ReportsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "${idx + 1}. $name ($qty)",
-                                    style = MaterialTheme.typography.bodyMedium
+                                    "${idx + 1}. $name",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    MoneyUtils.formatMoney(rev, settings.currencySymbol),
+                                    "× $qty",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                )
+                                Text(
+                                    MoneyUtils.formatMoneyShort(rev, cur),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.secondary
                                 )
@@ -387,7 +405,7 @@ fun ReportsScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         )
                         Spacer(Modifier.height(8.dp))
-                        Text("No sales recorded on $selectedDateKey", style = MaterialTheme.typography.titleSmall)
+                        Text("No bills on this day", style = MaterialTheme.typography.titleSmall)
                         Text(
                             "Completed orders from Billing appear here automatically.",
                             style = MaterialTheme.typography.bodySmall,
@@ -419,7 +437,7 @@ fun ReportsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(sale.receiptNumber, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "${MoneyUtils.formatTime(sale.timestampMillis)} • ${sale.itemCount} items • ${sale.paymentMethod}",
+                                "${MoneyUtils.formatTime(sale.timestampMillis)} • ${sale.itemCount} item${if (sale.itemCount == 1) "" else "s"} • ${EscPosReceiptBuilder.paymentLabel(sale.paymentMethod)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -436,7 +454,7 @@ fun ReportsScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = MoneyUtils.formatMoney(sale.totalCents, settings.currencySymbol),
+                                text = MoneyUtils.formatMoneyShort(sale.totalCents, cur),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -462,7 +480,7 @@ private fun ReportKpiCard(
         shape = RoundedCornerShape(18.dp),
         color = containerColor
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium,
@@ -471,14 +489,18 @@ private fun ReportKpiCard(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                color = contentColor
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = contentColor.copy(alpha = 0.85f)
+                color = contentColor.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -489,9 +511,10 @@ private fun PaymentLegendItem(
     label: String,
     cents: Long,
     currencySymbol: String,
-    color: Color
+    color: Color,
+    modifier: Modifier = Modifier
 ) {
-    Column {
+    Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -503,8 +526,9 @@ private fun PaymentLegendItem(
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
-            MoneyUtils.formatMoney(cents, currencySymbol),
-            style = MaterialTheme.typography.titleSmall
+            MoneyUtils.formatMoneyShort(cents, currencySymbol),
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1
         )
     }
 }

@@ -8,6 +8,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Builds the bill once as a list of lines, then renders it either as plain text
+ * (on-screen preview / WhatsApp share) or as ESC/POS bytes for thermal printers,
+ * so the preview always matches the printout.
+ */
 object EscPosReceiptBuilder {
 
     // Standard ESC/POS command bytes
@@ -20,7 +25,14 @@ object EscPosReceiptBuilder {
     private val CMD_NORMAL_SIZE = byteArrayOf(0x1D, 0x21, 0x00)
     private val CMD_FEED_AND_CUT = byteArrayOf(0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x03)
 
-    private fun charsPerLine(paperWidthMm: Int): Int = if (paperWidthMm >= 80) 48 else 32
+    private data class ReceiptLine(
+        val text: String,
+        val center: Boolean = false,
+        val bold: Boolean = false,
+        val large: Boolean = false
+    )
+
+    fun charsPerLine(paperWidthMm: Int): Int = if (paperWidthMm >= 80) 48 else 32
 
     private fun twoColumnLine(left: String, right: String, width: Int): String {
         val safeRight = right.take(width)
@@ -30,126 +42,132 @@ object EscPosReceiptBuilder {
         return safeLeft + " ".repeat(spaces) + safeRight
     }
 
-    private fun asciiSafe(text: String, currency: String): String {
-        // Replace non-ASCII currency symbols with readable ASCII fallback only if thermal codepage can't render
-        val normalized = when (currency) {
-            "₹" -> text.replace("₹", "Rs.")
-            "€" -> text.replace("€", "EUR ")
-            "£" -> text.replace("£", "GBP ")
-            else -> text
-        }
+    /** Thermal printers only have ASCII fonts: print the rupee sign as "Rs." */
+    private fun asciiSafe(text: String): String {
+        val normalized = text
+            .replace("₹", "Rs.")
+            .replace("€", "EUR ")
+            .replace("£", "GBP ")
         return normalized.replace(Regex("[^\\x20-\\x7E\\n]"), " ")
     }
 
-    fun buildTextPreview(saleWithItems: SaleWithItems, settings: ShopSettings): String {
-        val width = charsPerLine(settings.printerPaperWidthMm)
-        val divider = "-".repeat(width)
-        val sale = saleWithItems.sale
-        val cur = settings.currencySymbol
-        val dateStr = SimpleDateFormat("yyyy-MM-dd hh:mm a", Locale.getDefault())
-            .format(Date(sale.timestampMillis))
-
-        return buildString {
-            appendLine(centerText(settings.shopName.uppercase(), width))
-            if (settings.shopAddress.isNotBlank()) {
-                appendLine(centerText(settings.shopAddress, width))
+    private fun wrap(text: String, width: Int): List<String> {
+        if (text.length <= width) return listOf(text)
+        val out = mutableListOf<String>()
+        var current = StringBuilder()
+        for (word in text.split(" ")) {
+            if (current.isNotEmpty() && current.length + 1 + word.length > width) {
+                out.add(current.toString())
+                current = StringBuilder()
             }
-            if (settings.shopPhone.isNotBlank()) {
-                appendLine(centerText("Tel: ${settings.shopPhone}", width))
-            }
-            appendLine(divider)
-            appendLine(twoColumnLine("Bill: ${sale.receiptNumber}", dateStr, width))
-            appendLine(twoColumnLine("Pay: ${sale.paymentMethod}", "Items: ${sale.itemCount}", width))
-            appendLine(divider)
-            for (item in saleWithItems.items) {
-                appendLine(item.productName.take(width))
-                val qtyPrice = "  ${item.quantity} x ${MoneyUtils.formatMoney(item.unitPriceCents, cur)}"
-                val lineTotal = MoneyUtils.formatMoney(item.lineTotalCents, cur)
-                appendLine(twoColumnLine(qtyPrice, lineTotal, width))
-            }
-            appendLine(divider)
-            appendLine(twoColumnLine("Subtotal", MoneyUtils.formatMoney(sale.subtotalCents, cur), width))
-            if (sale.discountCents > 0) {
-                appendLine(twoColumnLine("Discount", "-${MoneyUtils.formatMoney(sale.discountCents, cur)}", width))
-            }
-            if (sale.taxCents > 0) {
-                appendLine(twoColumnLine("Tax (${settings.taxRatePercent}%)", MoneyUtils.formatMoney(sale.taxCents, cur), width))
-            }
-            appendLine(twoColumnLine("TOTAL", MoneyUtils.formatMoney(sale.totalCents, cur), width))
-            if (sale.paymentMethod == "CASH") {
-                appendLine(twoColumnLine("Tendered", MoneyUtils.formatMoney(sale.amountTenderedCents, cur), width))
-                appendLine(twoColumnLine("Change", MoneyUtils.formatMoney(sale.changeCents, cur), width))
-            }
-            appendLine(divider)
-            if (settings.receiptFooter.isNotBlank()) {
-                appendLine(centerText(settings.receiptFooter, width))
+            if (current.isNotEmpty()) current.append(' ')
+            current.append(word)
+            while (current.length > width) {
+                out.add(current.substring(0, width))
+                current = StringBuilder(current.substring(width))
             }
         }
+        if (current.isNotEmpty()) out.add(current.toString())
+        return out
     }
 
-    fun buildEscPosBytes(saleWithItems: SaleWithItems, settings: ShopSettings): ByteArray {
+    private fun buildLines(saleWithItems: SaleWithItems, settings: ShopSettings): List<ReceiptLine> {
         val width = charsPerLine(settings.printerPaperWidthMm)
-        val divider = "-".repeat(width) + "\n"
+        val divider = ReceiptLine("-".repeat(width))
         val sale = saleWithItems.sale
         val cur = settings.currencySymbol
-        val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-            .format(Date(sale.timestampMillis))
+        val dateStr = SimpleDateFormat("dd-MM-yyyy hh:mm a", Locale.US).format(Date(sale.timestampMillis))
 
-        val out = ByteArrayOutputStream()
-        fun writeText(str: String) {
-            out.write(asciiSafe(str, cur).toByteArray(Charsets.US_ASCII))
+        fun amount(cents: Long): String {
+            val plain = MoneyUtils.formatMoney(kotlin.math.abs(cents), cur).removePrefix(cur)
+            return if (cents < 0) "-$plain" else plain
         }
+        val halfRate = MoneyUtils.formatPercent(sale.gstRatePercent / 2.0)
 
-        out.write(CMD_INIT)
-        out.write(CMD_ALIGN_CENTER)
-        out.write(CMD_BOLD_ON)
-        out.write(CMD_DOUBLE_SIZE_ON)
-        writeText("${settings.shopName}\n")
-        out.write(CMD_NORMAL_SIZE)
-        out.write(CMD_BOLD_OFF)
-
-        if (settings.shopAddress.isNotBlank()) {
-            writeText("${settings.shopAddress}\n")
-        }
-        if (settings.shopPhone.isNotBlank()) {
-            writeText("Tel: ${settings.shopPhone}\n")
-        }
-        out.write(CMD_ALIGN_LEFT)
-        writeText(divider)
-        writeText("${twoColumnLine("Bill: ${sale.receiptNumber}", dateStr, width)}\n")
-        writeText("${twoColumnLine("Mode: ${sale.paymentMethod}", "Qty: ${sale.itemCount}", width)}\n")
-        writeText(divider)
-
+        val lines = mutableListOf<ReceiptLine>()
+        lines += ReceiptLine(settings.shopName.uppercase(), center = true, bold = true, large = true)
+        wrap(settings.shopAddress, width).filter { it.isNotBlank() }
+            .forEach { lines += ReceiptLine(it, center = true) }
+        if (settings.shopPhone.isNotBlank()) lines += ReceiptLine("Ph: ${settings.shopPhone}", center = true)
+        if (settings.gstin.isNotBlank()) lines += ReceiptLine("GSTIN: ${settings.gstin}", center = true)
+        lines += ReceiptLine(if (settings.gstin.isNotBlank()) "TAX INVOICE" else "BILL", center = true, bold = true)
+        lines += divider
+        lines += ReceiptLine("Bill No: ${sale.receiptNumber}")
+        lines += ReceiptLine(twoColumnLine(dateStr, "Mode: ${paymentLabel(sale.paymentMethod)}", width))
+        lines += divider
+        lines += ReceiptLine(twoColumnLine("Item", "Amount", width), bold = true)
         for (item in saleWithItems.items) {
-            writeText("${item.productName.take(width)}\n")
-            val qtyPrice = "  ${item.quantity} x ${MoneyUtils.formatMoney(item.unitPriceCents, cur)}"
-            val lineTotal = MoneyUtils.formatMoney(item.lineTotalCents, cur)
-            writeText("${twoColumnLine(qtyPrice, lineTotal, width)}\n")
+            wrap(item.productName, width).forEach { lines += ReceiptLine(it) }
+            lines += ReceiptLine(
+                twoColumnLine("  ${item.quantity} x ${amount(item.unitPriceCents)}", amount(item.lineTotalCents), width)
+            )
         }
-
-        writeText(divider)
-        writeText("${twoColumnLine("Subtotal", MoneyUtils.formatMoney(sale.subtotalCents, cur), width)}\n")
+        lines += divider
+        lines += ReceiptLine(twoColumnLine("Subtotal (${sale.itemCount} items)", amount(sale.subtotalCents), width))
         if (sale.discountCents > 0) {
-            writeText("${twoColumnLine("Discount", "-${MoneyUtils.formatMoney(sale.discountCents, cur)}", width)}\n")
+            lines += ReceiptLine(twoColumnLine("Discount", "-${amount(sale.discountCents)}", width))
         }
         if (sale.taxCents > 0) {
-            writeText("${twoColumnLine("Tax", MoneyUtils.formatMoney(sale.taxCents, cur), width)}\n")
+            lines += ReceiptLine(twoColumnLine("Taxable value", amount(sale.taxableValueCents), width))
+            lines += ReceiptLine(twoColumnLine("CGST @ $halfRate%", amount(sale.cgstCents), width))
+            lines += ReceiptLine(twoColumnLine("SGST @ $halfRate%", amount(sale.sgstCents), width))
         }
-
-        out.write(CMD_BOLD_ON)
-        writeText("${twoColumnLine("TOTAL", MoneyUtils.formatMoney(sale.totalCents, cur), width)}\n")
-        out.write(CMD_BOLD_OFF)
-
+        if (sale.roundOffCents != 0L) {
+            val sign = if (sale.roundOffCents > 0) "+" else ""
+            lines += ReceiptLine(twoColumnLine("Round off", sign + amount(sale.roundOffCents), width))
+        }
+        lines += divider
+        lines += ReceiptLine(
+            twoColumnLine("TOTAL", MoneyUtils.formatMoney(sale.totalCents, cur), width),
+            bold = true
+        )
+        if (sale.taxCents > 0 && sale.gstInclusive) {
+            lines += ReceiptLine("(Prices inclusive of GST)")
+        }
         if (sale.paymentMethod == "CASH") {
-            writeText("${twoColumnLine("Cash", MoneyUtils.formatMoney(sale.amountTenderedCents, cur), width)}\n")
-            writeText("${twoColumnLine("Change", MoneyUtils.formatMoney(sale.changeCents, cur), width)}\n")
+            lines += ReceiptLine(twoColumnLine("Cash received", amount(sale.amountTenderedCents), width))
+            lines += ReceiptLine(twoColumnLine("Change returned", amount(sale.changeCents), width))
         }
+        lines += divider
+        wrap(settings.receiptFooter, width).filter { it.isNotBlank() }
+            .forEach { lines += ReceiptLine(it, center = true) }
+        return lines
+    }
 
-        writeText(divider)
-        out.write(CMD_ALIGN_CENTER)
-        if (settings.receiptFooter.isNotBlank()) {
-            writeText("${settings.receiptFooter}\n")
+    fun paymentLabel(method: String): String = when (method) {
+        "UPI" -> "UPI"
+        "CARD" -> "Card"
+        "CASH" -> "Cash"
+        else -> method
+    }
+
+    /** Plain-text bill, exactly as printed (ASCII, fixed width). */
+    fun buildTextPreview(saleWithItems: SaleWithItems, settings: ShopSettings): String {
+        val width = charsPerLine(settings.printerPaperWidthMm)
+        return buildString {
+            for (line in buildLines(saleWithItems, settings)) {
+                val text = asciiSafe(line.text)
+                appendLine(if (line.center) centerText(text, width) else text)
+            }
+        }.trimEnd()
+    }
+
+    /** Text to share on WhatsApp/SMS. Triple backticks make WhatsApp use a monospace font. */
+    fun buildShareText(saleWithItems: SaleWithItems, settings: ShopSettings): String =
+        "```\n" + buildTextPreview(saleWithItems, settings) + "\n```"
+
+    fun buildEscPosBytes(saleWithItems: SaleWithItems, settings: ShopSettings): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(CMD_INIT)
+        for (line in buildLines(saleWithItems, settings)) {
+            out.write(if (line.center) CMD_ALIGN_CENTER else CMD_ALIGN_LEFT)
+            if (line.bold) out.write(CMD_BOLD_ON)
+            if (line.large) out.write(CMD_DOUBLE_SIZE_ON)
+            out.write((asciiSafe(line.text) + "\n").toByteArray(Charsets.US_ASCII))
+            if (line.large) out.write(CMD_NORMAL_SIZE)
+            if (line.bold) out.write(CMD_BOLD_OFF)
         }
+        out.write(CMD_ALIGN_LEFT)
         out.write(CMD_FEED_AND_CUT)
         return out.toByteArray()
     }
@@ -159,21 +177,22 @@ object EscPosReceiptBuilder {
         val divider = "=".repeat(width) + "\n"
         val out = ByteArrayOutputStream()
         fun writeText(str: String) {
-            out.write(asciiSafe(str, settings.currencySymbol).toByteArray(Charsets.US_ASCII))
+            out.write(asciiSafe(str).toByteArray(Charsets.US_ASCII))
         }
         out.write(CMD_INIT)
         out.write(CMD_ALIGN_CENTER)
         out.write(CMD_BOLD_ON)
         writeText("${settings.shopName}\n")
         out.write(CMD_BOLD_OFF)
-        writeText("Bluetooth Thermal Printer Test\n")
+        writeText("Bluetooth Printer Test\n")
         writeText(divider)
         out.write(CMD_ALIGN_LEFT)
-        writeText("${twoColumnLine("Paper Width", "${settings.printerPaperWidthMm}mm ($width cols)", width)}\n")
-        writeText("${twoColumnLine("Status", "CONNECTED & READY", width)}\n")
+        writeText("${twoColumnLine("Paper width", "${settings.printerPaperWidthMm}mm ($width cols)", width)}\n")
+        writeText("${twoColumnLine("Sample amount", MoneyUtils.formatMoney(123450, settings.currencySymbol), width)}\n")
+        writeText("${twoColumnLine("Status", "CONNECTED", width)}\n")
         writeText(divider)
         out.write(CMD_ALIGN_CENTER)
-        writeText("ZestPOS Offline Billing\n")
+        writeText("ZestPOS Billing\n")
         out.write(CMD_FEED_AND_CUT)
         return out.toByteArray()
     }

@@ -53,6 +53,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.preferences.ThemeMode
 import com.example.export.CsvReportExporter
+import com.example.printing.EscPosReceiptBuilder
 import com.example.ui.PosViewModel
 import com.example.ui.components.ReceiptPreviewSheet
 import com.example.ui.screens.InventoryScreen
@@ -363,6 +364,18 @@ fun ZestPosApp(viewModel: PosViewModel) {
             settings = settings,
             isPrinting = isPrinting,
             onPrintClick = { viewModel.printSaleReceipt(sale) },
+            onShareClick = {
+                val text = EscPosReceiptBuilder.buildShareText(sale, settings)
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, text)
+                }
+                try {
+                    context.startActivity(android.content.Intent.createChooser(send, "Share bill"))
+                } catch (_: Exception) {
+                    viewModel.emitMessage("No app available to share the bill.")
+                }
+            },
             onDismiss = viewModel::dismissReceiptPreview
         )
     }

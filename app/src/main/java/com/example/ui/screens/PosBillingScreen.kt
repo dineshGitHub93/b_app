@@ -22,6 +22,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.text.style.TextAlign
+import com.example.util.BillCalculator
+import com.example.util.BillBreakdown
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -125,6 +132,15 @@ fun PosBillingScreen(
     }
 
     val subtotalCents = remember(cartLines) { cartLines.sumOf { it.lineTotalCents } }
+    val previewTotalCents = remember(subtotalCents, settings) {
+        BillCalculator.compute(
+            subtotalCents = subtotalCents,
+            discountCents = 0L,
+            gstRatePercent = settings.taxRatePercent,
+            gstInclusive = settings.pricesIncludeGst,
+            roundOffToRupee = settings.roundOffTotal
+        ).totalCents
+    }
     val totalItems = remember(cartLines) { cartLines.sumOf { it.quantity } }
     val todayRevenueCents = remember(todaySales) { todaySales.sumOf { it.sale.totalCents } }
 
@@ -155,7 +171,7 @@ fun PosBillingScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                             .testTag("pos_search_input"),
-                        placeholder = { Text("Search juices, smoothies, snacks...") },
+                        placeholder = { Text("Search items") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -314,15 +330,15 @@ fun PosBillingScreen(
                                     }
                                     Column {
                                         Text(
-                                            text = MoneyUtils.formatMoney(
-                                                subtotalCents,
+                                            text = MoneyUtils.formatMoneyShort(
+                                                previewTotalCents,
                                                 settings.currencySymbol
                                             ),
                                             style = MaterialTheme.typography.titleLarge,
                                             color = MaterialTheme.colorScheme.onSecondary
                                         )
                                         Text(
-                                            text = "$totalItems item${if (totalItems == 1) "" else "s"} in bill",
+                                            text = "$totalItems item${if (totalItems == 1) "" else "s"} • tap to review",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.85f)
                                         )
@@ -340,7 +356,7 @@ fun PosBillingScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
-                                            text = "Checkout",
+                                            text = "Bill",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -459,7 +475,7 @@ private fun PosHeaderBar(
                     }
 
                     Text(
-                        text = "Today: $todayOrderCount bills • ${MoneyUtils.formatMoney(todayRevenueCents, settings.currencySymbol)}",
+                        text = "Today: $todayOrderCount bills • ${MoneyUtils.formatMoneyShort(todayRevenueCents, settings.currencySymbol)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -496,7 +512,7 @@ private fun PosHeaderBar(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = if (settings.printerAddress.isNotBlank()) "BT Ready" else "Printer",
+                            text = if (settings.printerAddress.isNotBlank()) "Ready" else "Printer",
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
@@ -560,7 +576,7 @@ private fun PosProductTile(
                         contentColor = Color.White
                     ) {
                         Text(
-                            text = "x$qtyInCart",
+                            text = "×$qtyInCart",
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
@@ -603,52 +619,68 @@ private fun PosProductTile(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = MoneyUtils.formatMoney(product.priceCents, currencySymbol),
+                        text = MoneyUtils.formatMoneyShort(product.priceCents, currencySymbol),
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
                     )
                     Text(
                         text = "per ${product.unitLabel}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
 
                 if (qtyInCart > 0) {
-                    IconButton(
+                    RoundIconButton(
+                        icon = Icons.Rounded.Remove,
+                        contentDescription = "Decrease quantity",
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         onClick = onTapMinus,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .testTag("pos_product_minus_${product.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Remove,
-                            contentDescription = "Decrease quantity",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                        modifier = Modifier.testTag("pos_product_minus_${product.id}")
+                    )
                 } else if (!isOutOfStock) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Add ${product.name}",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    RoundIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = "Add ${product.name}",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        onClick = onTapAdd
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RoundIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 36.dp
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(containerColor)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = contentColor,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -663,17 +695,36 @@ private fun CheckoutPanelContent(
     onCompleteCheckout: (paymentMethod: String, discountCents: Long, tenderedCents: Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var paymentMethod by remember { mutableStateOf("CASH") }
-    var discountCents by remember { mutableLongStateOf(0L) }
+    val cur = settings.currencySymbol
+    var paymentMethod by remember { mutableStateOf("UPI") }
+    // Discount is either a fixed amount or a percent of the subtotal.
+    var discountFixedCents by remember { mutableLongStateOf(0L) }
+    var discountPercent by remember { mutableStateOf(0) }
+    var showCustomDiscount by remember { mutableStateOf(false) }
     var tenderedText by remember { mutableStateOf("") }
 
     val subtotalCents = remember(cartLines) { cartLines.sumOf { it.lineTotalCents } }
-    val safeDiscount = discountCents.coerceIn(0L, subtotalCents)
-    val taxable = (subtotalCents - safeDiscount).coerceAtLeast(0L)
-    val taxCents = Math.round(taxable * (settings.taxRatePercent / 100.0))
-    val grandTotalCents = taxable + taxCents
-    val parsedTenderedCents = MoneyUtils.parseMoneyToCents(tenderedText) ?: grandTotalCents
-    val changeCents = if (paymentMethod == "CASH") (parsedTenderedCents - grandTotalCents).coerceAtLeast(0L) else 0L
+    val requestedDiscount = if (discountPercent > 0) {
+        Math.round(subtotalCents * discountPercent / 100.0)
+    } else discountFixedCents
+    val bill = BillCalculator.compute(
+        subtotalCents = subtotalCents,
+        discountCents = requestedDiscount,
+        gstRatePercent = settings.taxRatePercent,
+        gstInclusive = settings.pricesIncludeGst,
+        roundOffToRupee = settings.roundOffTotal
+    )
+    val grandTotalCents = bill.totalCents
+    val enteredCashCents = MoneyUtils.parseMoneyToCents(tenderedText)
+    val cashShort = paymentMethod == "CASH" && enteredCashCents != null && enteredCashCents < grandTotalCents
+    val tenderedCents = enteredCashCents ?: grandTotalCents
+    val changeCents = if (paymentMethod == "CASH") (tenderedCents - grandTotalCents).coerceAtLeast(0L) else 0L
+
+    fun resetBillInputs() {
+        discountFixedCents = 0L
+        discountPercent = 0
+        tenderedText = ""
+    }
 
     Column(
         modifier = modifier
@@ -681,23 +732,32 @@ private fun CheckoutPanelContent(
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "Current Bill",
-                style = MaterialTheme.typography.headlineSmall
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.weight(1f)
             )
             if (cartLines.isNotEmpty()) {
                 TextButton(
                     onClick = {
-                        discountCents = 0L
-                        tenderedText = ""
+                        resetBillInputs()
                         onClearCart()
                     }
                 ) {
-                    Text("Clear All", color = MaterialTheme.colorScheme.error)
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -718,9 +778,10 @@ private fun CheckoutPanelContent(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Tap any product icon to start billing",
+                        text = "Tap an item to start billing",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -734,69 +795,13 @@ private fun CheckoutPanelContent(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(cartLines, key = { it.product.id }) { line ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ProductVisualBadge(iconKey = line.product.iconKey, size = 38.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = line.product.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${MoneyUtils.formatMoney(line.product.priceCents, settings.currencySymbol)} x ${line.quantity}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { onDecrementFromCart(line.product.id) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.Remove, contentDescription = "Minus", modifier = Modifier.size(16.dp))
-                            }
-                            Text(
-                                text = "${line.quantity}",
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                            IconButton(
-                                onClick = { onAddToCart(line.product) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = "Plus", modifier = Modifier.size(16.dp))
-                            }
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = MoneyUtils.formatMoney(line.lineTotalCents, settings.currencySymbol),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        IconButton(
-                            onClick = { onRemoveFromCart(line.product.id) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Remove item",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
+                CartLineRow(
+                    line = line,
+                    currencySymbol = cur,
+                    onPlus = { onAddToCart(line.product) },
+                    onMinus = { onDecrementFromCart(line.product.id) },
+                    onRemove = { onRemoveFromCart(line.product.id) }
+                )
             }
         }
 
@@ -806,50 +811,64 @@ private fun CheckoutPanelContent(
 
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Quick Discount Pills
+            // Discount
+            SectionLabel("Discount")
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Discount:",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                val noDiscount = discountPercent == 0 && discountFixedCents == 0L
+                FilterChip(
+                    selected = noDiscount,
+                    onClick = { discountPercent = 0; discountFixedCents = 0L },
+                    label = { Text("None") }
                 )
-                val presets = listOf(0L to "None", 100L to "${settings.currencySymbol}1", 200L to "${settings.currencySymbol}2")
-                presets.forEach { (amt, label) ->
+                listOf(1000L, 2000L, 5000L).forEach { amt ->
                     FilterChip(
-                        selected = discountCents == amt,
-                        onClick = { discountCents = amt },
-                        label = { Text(label) }
+                        selected = discountPercent == 0 && discountFixedCents == amt,
+                        onClick = { discountPercent = 0; discountFixedCents = amt },
+                        label = { Text(MoneyUtils.formatMoneyShort(amt, cur)) }
                     )
                 }
-                val tenPct = Math.round(subtotalCents * 0.10)
+                listOf(5, 10).forEach { pct ->
+                    FilterChip(
+                        selected = discountPercent == pct,
+                        onClick = { discountPercent = pct; discountFixedCents = 0L },
+                        label = { Text("$pct%") }
+                    )
+                }
+                val isCustom = discountPercent == 0 && discountFixedCents !in listOf(0L, 1000L, 2000L, 5000L)
                 FilterChip(
-                    selected = discountCents == tenPct && tenPct > 0,
-                    onClick = { discountCents = tenPct },
-                    label = { Text("10%") }
+                    selected = isCustom,
+                    onClick = { showCustomDiscount = true },
+                    label = {
+                        Text(if (isCustom) MoneyUtils.formatMoneyShort(discountFixedCents, cur) else "Other")
+                    }
                 )
             }
 
-            // Payment Mode Pills
+            // Payment mode
+            SectionLabel("Payment mode")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val modes = listOf(
+                    Triple("UPI", "UPI", Icons.Rounded.QrCode2),
                     Triple("CASH", "Cash", Icons.Rounded.Payments),
-                    Triple("CARD", "Card", Icons.Rounded.CreditCard),
-                    Triple("UPI", "UPI / QR", Icons.Rounded.QrCode2)
+                    Triple("CARD", "Card", Icons.Rounded.CreditCard)
                 )
                 modes.forEach { (key, label, icon) ->
                     val selected = paymentMethod == key
                     Surface(
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { paymentMethod = key }
                             .testTag("payment_mode_$key"),
@@ -857,14 +876,16 @@ private fun CheckoutPanelContent(
                         color = if (selected) MaterialTheme.colorScheme.secondary
                         else MaterialTheme.colorScheme.surfaceContainer,
                         contentColor = if (selected) MaterialTheme.colorScheme.onSecondary
-                        else MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurface,
+                        border = if (selected) null
+                        else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
-                            modifier = Modifier.padding(vertical = 10.dp),
+                            modifier = Modifier.fillMaxSize(),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(label, style = MaterialTheme.typography.labelLarge)
                         }
@@ -872,97 +893,80 @@ private fun CheckoutPanelContent(
                 }
             }
 
-            // Cash Tendered & Change
+            // Cash received & change
             if (paymentMethod == "CASH") {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = tenderedText.isBlank(),
+                        onClick = { tenderedText = "" },
+                        label = { Text("Exact") }
+                    )
+                    listOf(10000L, 20000L, 50000L).filter { it >= grandTotalCents }.forEach { note ->
+                        val noteText = MoneyUtils.formatEditableAmount(note)
+                        FilterChip(
+                            selected = tenderedText == noteText,
+                            onClick = { tenderedText = noteText },
+                            label = { Text(MoneyUtils.formatMoneyShort(note, cur)) }
+                        )
+                    }
+                }
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedTextField(
                         value = tenderedText,
-                        onValueChange = { tenderedText = it },
-                        label = { Text("Cash Given (${settings.currencySymbol})") },
-                        placeholder = { Text(MoneyUtils.formatPlainDecimal(grandTotalCents)) },
+                        onValueChange = { input ->
+                            tenderedText = input.filter { it.isDigit() || it == '.' }.take(9)
+                        },
+                        label = { Text("Cash received") },
+                        prefix = { Text(cur) },
+                        placeholder = { Text(MoneyUtils.formatEditableAmount(grandTotalCents)) },
                         singleLine = true,
+                        isError = cashShort,
+                        supportingText = if (cashShort) {
+                            { Text("Less than bill amount") }
+                        } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     )
                     Column(
                         horizontalAlignment = Alignment.End,
-                        modifier = Modifier.padding(horizontal = 6.dp)
+                        modifier = Modifier.widthIn(min = 88.dp)
                     ) {
                         Text(
-                            text = "Change",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Return",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = MoneyUtils.formatMoney(changeCents, settings.currencySymbol),
+                            text = MoneyUtils.formatMoneyShort(changeCents, cur),
                             style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.secondary
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1
                         )
                     }
                 }
             }
 
-            // Totals Summary
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                        Text("Subtotal", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            MoneyUtils.formatMoney(subtotalCents, settings.currencySymbol),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                    if (safeDiscount > 0) {
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                            Text("Discount", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "-${MoneyUtils.formatMoney(safeDiscount, settings.currencySymbol)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.tertiary
-                            )
-                        }
-                    }
-                    if (taxCents > 0) {
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                            Text("Tax (${settings.taxRatePercent}%)", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                MoneyUtils.formatMoney(taxCents, settings.currencySymbol),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                        Text("Total Bill", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            MoneyUtils.formatMoney(grandTotalCents, settings.currencySymbol),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
+            BillSummaryCard(bill = bill, currencySymbol = cur)
 
             Button(
                 onClick = {
-                    onCompleteCheckout(paymentMethod, safeDiscount, parsedTenderedCents)
+                    onCompleteCheckout(paymentMethod, bill.discountCents, tenderedCents)
+                    resetBillInputs()
                 },
+                enabled = !cashShort,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(56.dp)
                     .testTag("complete_checkout_button"),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -973,10 +977,234 @@ private fun CheckoutPanelContent(
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Complete Bill • ${MoneyUtils.formatMoney(grandTotalCents, settings.currencySymbol)}",
-                    style = MaterialTheme.typography.titleMedium
+                    text = "Complete Bill  •  ${MoneyUtils.formatMoneyShort(grandTotalCents, cur)}",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
+
+    if (showCustomDiscount) {
+        CustomDiscountDialog(
+            currencySymbol = cur,
+            maxCents = subtotalCents,
+            onDismiss = { showCustomDiscount = false },
+            onApply = { cents ->
+                discountPercent = 0
+                discountFixedCents = cents
+                showCustomDiscount = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun CartLineRow(
+    line: CartLine,
+    currencySymbol: String,
+    onPlus: () -> Unit,
+    onMinus: () -> Unit,
+    onRemove: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProductVisualBadge(iconKey = line.product.iconKey, size = 40.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = line.product.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${MoneyUtils.formatMoneyShort(line.product.priceCents, currencySymbol)} each",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            // Quantity stepper: at quantity 1 the minus becomes a delete.
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = if (line.quantity <= 1) onRemove else onMinus,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (line.quantity <= 1) Icons.Rounded.DeleteOutline else Icons.Rounded.Remove,
+                            contentDescription = if (line.quantity <= 1) "Remove item" else "Decrease quantity",
+                            tint = if (line.quantity <= 1) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text(
+                        text = "${line.quantity}",
+                        style = MaterialTheme.typography.titleSmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(min = 22.dp)
+                    )
+                    IconButton(onClick = onPlus, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Increase quantity", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            Text(
+                text = MoneyUtils.formatMoneyShort(line.lineTotalCents, currencySymbol),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                modifier = Modifier.widthIn(min = 64.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BillSummaryCard(bill: BillBreakdown, currencySymbol: String) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            SummaryRow("Subtotal", MoneyUtils.formatMoney(bill.subtotalCents, currencySymbol))
+            if (bill.discountCents > 0) {
+                SummaryRow(
+                    "Discount",
+                    "-${MoneyUtils.formatMoney(bill.discountCents, currencySymbol)}",
+                    valueColor = MaterialTheme.colorScheme.tertiary
+                )
+            }
+            if (bill.gstCents > 0) {
+                val half = MoneyUtils.formatPercent(bill.gstRatePercent / 2.0)
+                SummaryRow("Taxable value", MoneyUtils.formatMoney(bill.taxableValueCents, currencySymbol), muted = true)
+                SummaryRow("CGST @ $half%", MoneyUtils.formatMoney(bill.cgstCents, currencySymbol), muted = true)
+                SummaryRow("SGST @ $half%", MoneyUtils.formatMoney(bill.sgstCents, currencySymbol), muted = true)
+            }
+            if (bill.roundOffCents != 0L) {
+                val sign = if (bill.roundOffCents > 0) "+" else "-"
+                SummaryRow(
+                    "Round off",
+                    sign + MoneyUtils.formatMoney(kotlin.math.abs(bill.roundOffCents), currencySymbol),
+                    muted = true
+                )
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Total", style = MaterialTheme.typography.titleLarge)
+                    if (bill.gstCents > 0 && bill.gstInclusive) {
+                        Text(
+                            "Inclusive of GST",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Text(
+                    MoneyUtils.formatMoney(bill.totalCents, currencySymbol),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryRow(
+    label: String,
+    value: String,
+    muted: Boolean = false,
+    valueColor: Color = Color.Unspecified
+) {
+    val color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = color,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (valueColor == Color.Unspecified) color else valueColor,
+            textAlign = TextAlign.End,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CustomDiscountDialog(
+    currencySymbol: String,
+    maxCents: Long,
+    onDismiss: () -> Unit,
+    onApply: (Long) -> Unit
+) {
+    var text by remember { mutableStateOf("") }
+    val cents = MoneyUtils.parseMoneyToCents(text)
+    val valid = cents != null && cents in 1..maxCents
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Discount amount") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { input -> text = input.filter { it.isDigit() || it == '.' }.take(9) },
+                prefix = { Text(currencySymbol) },
+                label = { Text("Amount") },
+                supportingText = { Text("Up to ${MoneyUtils.formatMoneyShort(maxCents, currencySymbol)}") },
+                isError = text.isNotBlank() && !valid,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(onClick = { if (valid) onApply(cents!!) }, enabled = valid) { Text("Apply") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }

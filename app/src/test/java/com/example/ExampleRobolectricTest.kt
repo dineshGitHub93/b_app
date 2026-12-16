@@ -73,6 +73,8 @@ class ExampleRobolectricTest {
             categoryNamesById = mapOf(catId to "Fresh Juices"),
             discountCents = 50,
             taxRatePercent = 0.0,
+            pricesIncludeGst = false,
+            roundOffTotal = false,
             paymentMethod = "CASH",
             amountTenderedCents = 2000
         )

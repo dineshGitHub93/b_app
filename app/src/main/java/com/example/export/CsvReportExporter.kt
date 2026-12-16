@@ -24,6 +24,10 @@ object CsvReportExporter {
         val grossSubtotal = sales.sumOf { it.sale.subtotalCents }
         val totalDiscount = sales.sumOf { it.sale.discountCents }
         val totalTax = sales.sumOf { it.sale.taxCents }
+        val totalTaxable = sales.sumOf { it.sale.taxableValueCents }
+        val totalCgst = sales.sumOf { it.sale.cgstCents }
+        val totalSgst = sales.sumOf { it.sale.sgstCents }
+        val totalRoundOff = sales.sumOf { it.sale.roundOffCents }
         val totalRevenue = sales.sumOf { it.sale.totalCents }
         val cashTotal = sales.filter { it.sale.paymentMethod == "CASH" }.sumOf { it.sale.totalCents }
         val cardTotal = sales.filter { it.sale.paymentMethod == "CARD" }.sumOf { it.sale.totalCents }
@@ -33,19 +37,24 @@ object CsvReportExporter {
         return buildString {
             appendLine("Daily Sales Summary Report")
             appendLine("Shop Name,${csvEscape(settings.shopName)}")
+            if (settings.gstin.isNotBlank()) appendLine("GSTIN,${csvEscape(settings.gstin)}")
             appendLine("Report Date,${csvEscape(dateKey)}")
-            appendLine("Currency,${csvEscape(settings.currencySymbol)}")
+            appendLine("Currency,INR")
             appendLine("Total Orders,$totalOrders")
             appendLine("Total Items Sold,$totalItems")
             appendLine("Gross Subtotal,${MoneyUtils.formatPlainDecimal(grossSubtotal)}")
             appendLine("Total Discounts,${MoneyUtils.formatPlainDecimal(totalDiscount)}")
-            appendLine("Total Tax,${MoneyUtils.formatPlainDecimal(totalTax)}")
+            appendLine("Taxable Value,${MoneyUtils.formatPlainDecimal(totalTaxable)}")
+            appendLine("CGST,${MoneyUtils.formatPlainDecimal(totalCgst)}")
+            appendLine("SGST,${MoneyUtils.formatPlainDecimal(totalSgst)}")
+            appendLine("Total GST,${MoneyUtils.formatPlainDecimal(totalTax)}")
+            appendLine("Round Off,${MoneyUtils.formatPlainDecimal(totalRoundOff)}")
             appendLine("Net Sales Revenue,${MoneyUtils.formatPlainDecimal(totalRevenue)}")
             appendLine("Cash Sales,${MoneyUtils.formatPlainDecimal(cashTotal)}")
             appendLine("Card Sales,${MoneyUtils.formatPlainDecimal(cardTotal)}")
             appendLine("UPI / Digital Sales,${MoneyUtils.formatPlainDecimal(upiTotal)}")
             appendLine()
-            appendLine("Receipt Number,Time,Payment Method,Item Name,Category,Quantity,Unit Price,Line Total,Receipt Discount,Receipt Tax,Receipt Total,Printed Via BT")
+            appendLine("Receipt Number,Time,Payment Method,Item Name,Category,Quantity,Unit Price,Line Total,Receipt Discount,GST Rate %,Taxable Value,CGST,SGST,Round Off,Receipt Total,Printed Via BT")
 
             for (entry in sales) {
                 val sale = entry.sale
@@ -62,7 +71,11 @@ object CsvReportExporter {
                             "0.00",
                             "0.00",
                             MoneyUtils.formatPlainDecimal(sale.discountCents),
-                            MoneyUtils.formatPlainDecimal(sale.taxCents),
+                            MoneyUtils.formatPercent(sale.gstRatePercent),
+                            MoneyUtils.formatPlainDecimal(sale.taxableValueCents),
+                            MoneyUtils.formatPlainDecimal(sale.cgstCents),
+                            MoneyUtils.formatPlainDecimal(sale.sgstCents),
+                            MoneyUtils.formatPlainDecimal(sale.roundOffCents),
                             MoneyUtils.formatPlainDecimal(sale.totalCents),
                             sale.printedViaBt.toString()
                         ).joinToString(",")
@@ -80,7 +93,11 @@ object CsvReportExporter {
                                 MoneyUtils.formatPlainDecimal(item.unitPriceCents),
                                 MoneyUtils.formatPlainDecimal(item.lineTotalCents),
                                 if (idx == 0) MoneyUtils.formatPlainDecimal(sale.discountCents) else "0.00",
-                                if (idx == 0) MoneyUtils.formatPlainDecimal(sale.taxCents) else "0.00",
+                                MoneyUtils.formatPercent(sale.gstRatePercent),
+                                if (idx == 0) MoneyUtils.formatPlainDecimal(sale.taxableValueCents) else "0.00",
+                                if (idx == 0) MoneyUtils.formatPlainDecimal(sale.cgstCents) else "0.00",
+                                if (idx == 0) MoneyUtils.formatPlainDecimal(sale.sgstCents) else "0.00",
+                                if (idx == 0) MoneyUtils.formatPlainDecimal(sale.roundOffCents) else "0.00",
                                 if (idx == 0) MoneyUtils.formatPlainDecimal(sale.totalCents) else "0.00",
                                 sale.printedViaBt.toString()
                             ).joinToString(",")

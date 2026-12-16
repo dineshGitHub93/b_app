@@ -11,6 +11,7 @@ import com.example.data.local.ProductEntity
 import com.example.data.local.SaleWithItems
 import com.example.data.local.StockAdjustmentEntity
 import com.example.data.preferences.ShopPreferencesRepository
+import com.example.data.preferences.ShopProfileUpdate
 import com.example.data.preferences.ShopSettings
 import com.example.data.preferences.ThemeMode
 import com.example.data.preferences.sha256
@@ -198,6 +199,8 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 categoryNamesById = catMap,
                 discountCents = discountCents,
                 taxRatePercent = currentSettings.taxRatePercent,
+                pricesIncludeGst = currentSettings.pricesIncludeGst,
+                roundOffTotal = currentSettings.roundOffTotal,
                 paymentMethod = paymentMethod,
                 amountTenderedCents = amountTenderedCents
             )
@@ -374,24 +377,10 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateShopProfile(
-        shopName: String,
-        shopAddress: String,
-        shopPhone: String,
-        receiptFooter: String,
-        currencySymbol: String,
-        taxRatePercent: Double
-    ) {
+    fun updateShopProfile(update: ShopProfileUpdate) {
         viewModelScope.launch {
-            preferences.updateShopProfile(
-                shopName = shopName,
-                shopAddress = shopAddress,
-                shopPhone = shopPhone,
-                receiptFooter = receiptFooter,
-                currencySymbol = currencySymbol,
-                taxRatePercent = taxRatePercent
-            )
-            emitMessage("Shop profile saved.")
+            preferences.updateShopProfile(update)
+            emitMessage("Shop details saved.")
         }
     }
 

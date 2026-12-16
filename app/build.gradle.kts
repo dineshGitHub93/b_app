@@ -16,8 +16,10 @@ android {
     applicationId = "com.aistudio.zestpos.krmvqp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    // CI passes the build number so every APK installs as an update over the last one.
+    val ciBuildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 1
+    versionCode = ciBuildNumber
+    versionName = "1.1.$ciBuildNumber"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

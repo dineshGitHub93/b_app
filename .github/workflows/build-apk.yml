@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [ master ]
+  pull_request:
+    branches: [ master ]
   workflow_dispatch:
 
 permissions:
@@ -11,6 +13,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,14 +52,28 @@ jobs:
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          set -o pipefail
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+
+      - name: Billing math tests
+        run: ./gradlew testDebugUnitTest --tests 'com.example.BillingMathTest' 2>&1 | tee -a build.log
+
+      # Surface Kotlin compile errors as annotations so they are easy to read on the PR.
+      - name: Report compile errors
+        if: failure()
+        run: |
+          grep -E '^e: |error:|What went wrong|FAILED|expected:' -A2 build.log | head -40 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
 
       - name: Rename APK
+        if: github.event_name != 'pull_request'
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/*.apk "out/ZestPOS-build-${{ github.run_number }}.apk"
 
       - name: Publish release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}

@@ -7,6 +7,7 @@ import com.example.data.local.SaleEntity
 import com.example.data.local.SaleItemEntity
 import com.example.data.local.SaleWithItems
 import com.example.data.local.StockAdjustmentEntity
+import com.example.util.BillCalculator
 import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -70,6 +71,8 @@ class PosRepository(private val dao: PosDao) {
         categoryNamesById: Map<Long, String>,
         discountCents: Long,
         taxRatePercent: Double,
+        pricesIncludeGst: Boolean,
+        roundOffTotal: Boolean,
         paymentMethod: String,
         amountTenderedCents: Long
     ): SaleWithItems {
@@ -80,10 +83,14 @@ class PosRepository(private val dao: PosDao) {
         val receiptNo = "ZP-$compactDate-${seq.toString().padStart(3, '0')}"
 
         val subtotal = cartLines.sumOf { it.lineTotalCents }
-        val safeDiscount = discountCents.coerceIn(0L, subtotal)
-        val taxableAmount = (subtotal - safeDiscount).coerceAtLeast(0L)
-        val taxCents = Math.round(taxableAmount * (taxRatePercent / 100.0))
-        val total = taxableAmount + taxCents
+        val bill = BillCalculator.compute(
+            subtotalCents = subtotal,
+            discountCents = discountCents,
+            gstRatePercent = taxRatePercent,
+            gstInclusive = pricesIncludeGst,
+            roundOffToRupee = roundOffTotal
+        )
+        val total = bill.totalCents
         val tendered = if (paymentMethod == "CASH") amountTenderedCents.coerceAtLeast(total) else total
         val change = (tendered - total).coerceAtLeast(0L)
         val itemCount = cartLines.sumOf { it.quantity }
@@ -93,13 +100,16 @@ class PosRepository(private val dao: PosDao) {
             timestampMillis = now,
             dateKey = dateKey,
             subtotalCents = subtotal,
-            discountCents = safeDiscount,
-            taxCents = taxCents,
+            discountCents = bill.discountCents,
+            taxCents = bill.gstCents,
             totalCents = total,
             paymentMethod = paymentMethod,
             amountTenderedCents = tendered,
             changeCents = change,
-            itemCount = itemCount
+            itemCount = itemCount,
+            gstRatePercent = taxRatePercent,
+            gstInclusive = pricesIncludeGst,
+            roundOffCents = bill.roundOffCents
         )
 
         val saleItems = cartLines.map { line ->
