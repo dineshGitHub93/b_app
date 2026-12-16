@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.BuildConfig
+import com.example.data.preferences.ShopProfileUpdate
+import com.example.util.BillCalculator
+import com.example.util.MoneyUtils
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -78,14 +86,7 @@ fun SettingsScreen(
     onClearPrinter: () -> Unit,
     onPrinterConfigChange: (paperWidthMm: Int, autoPrint: Boolean) -> Unit,
     onTestPrint: () -> Unit,
-    onSaveShopProfile: (
-        shopName: String,
-        address: String,
-        phone: String,
-        footer: String,
-        currency: String,
-        taxPercent: Double
-    ) -> Unit,
+    onSaveShopProfile: (ShopProfileUpdate) -> Unit,
     onRequirePinToggle: (Boolean) -> Unit,
     onChangeAdminPin: (currentPin: String, newPin: String, onResult: (Boolean, String) -> Unit) -> Unit,
     modifier: Modifier = Modifier
@@ -105,7 +106,13 @@ fun SettingsScreen(
     var shopPhone by remember(settings.shopPhone) { mutableStateOf(settings.shopPhone) }
     var receiptFooter by remember(settings.receiptFooter) { mutableStateOf(settings.receiptFooter) }
     var currencySymbol by remember(settings.currencySymbol) { mutableStateOf(settings.currencySymbol) }
-    var taxRateText by remember(settings.taxRatePercent) { mutableStateOf(settings.taxRatePercent.toString()) }
+    var taxRateText by remember(settings.taxRatePercent) { mutableStateOf(MoneyUtils.formatPercent(settings.taxRatePercent)) }
+    var gstin by remember(settings.gstin) { mutableStateOf(settings.gstin) }
+    var pricesIncludeGst by remember(settings.pricesIncludeGst) { mutableStateOf(settings.pricesIncludeGst) }
+    var roundOffTotal by remember(settings.roundOffTotal) { mutableStateOf(settings.roundOffTotal) }
+    val gstinValid = gstin.isBlank() || GSTIN_REGEX.matches(gstin)
+    val taxRateValue = taxRateText.toDoubleOrNull()
+    val taxRateValid = taxRateText.isBlank() || (taxRateValue != null && taxRateValue in 0.0..40.0)
 
     var showChangePinDialog by remember { mutableStateOf(false) }
 
@@ -129,10 +136,10 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("Shop & Printer Settings", style = MaterialTheme.typography.headlineSmall)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Settings", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Thermal printer, theme, shop receipt & admin PIN",
+                        "Shop, GST, printer & security",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -149,7 +156,7 @@ fun SettingsScreen(
 
         // Theme / Dark Mode Card
         item {
-            SettingsCard(title = "Appearance & Dark Mode") {
+            SettingsCard(title = "Appearance") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -160,12 +167,11 @@ fun SettingsScreen(
                         Triple(ThemeMode.SYSTEM, "Auto", Icons.Rounded.SettingsBrightness)
                     )
                     modes.forEach { (mode, label, icon) ->
-                        val selected = settings.themeMode == mode
-                        FilterChip(
-                            selected = selected,
+                        ChoiceTile(
+                            label = label,
+                            icon = icon,
+                            selected = settings.themeMode == mode,
                             onClick = { onThemeModeChange(mode) },
-                            label = { Text(label) },
-                            leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             modifier = Modifier.weight(1f).testTag("theme_mode_${mode.name}")
                         )
                     }
@@ -175,7 +181,7 @@ fun SettingsScreen(
 
         // Bluetooth Thermal Printer Card
         item {
-            SettingsCard(title = "Bluetooth Thermal Printer (ESC/POS)") {
+            SettingsCard(title = "Bluetooth Receipt Printer") {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = if (settings.printerAddress.isNotBlank())
@@ -199,11 +205,13 @@ fun SettingsScreen(
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.secondary
                             )
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (settings.printerAddress.isNotBlank()) settings.printerName
-                                    else "No Printer Selected",
-                                    style = MaterialTheme.typography.titleSmall
+                                    else "No printer selected",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = if (settings.printerAddress.isNotBlank()) settings.printerAddress
@@ -223,23 +231,26 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(10.dp))
 
+                Text("Paper width", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Paper Width:", style = MaterialTheme.typography.labelLarge)
-                    FilterChip(
+                    ChoiceTile(
+                        label = "58 mm (2 inch)",
                         selected = settings.printerPaperWidthMm == 58,
                         onClick = { onPrinterConfigChange(58, settings.autoPrintReceipt) },
-                        label = { Text("58mm (32 cols)") }
+                        modifier = Modifier.weight(1f)
                     )
-                    FilterChip(
+                    ChoiceTile(
+                        label = "80 mm (3 inch)",
                         selected = settings.printerPaperWidthMm == 80,
                         onClick = { onPrinterConfigChange(80, settings.autoPrintReceipt) },
-                        label = { Text("80mm (48 cols)") }
+                        modifier = Modifier.weight(1f)
                     )
                 }
+                Spacer(Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -247,9 +258,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Auto-Print After Checkout", style = MaterialTheme.typography.bodyMedium)
+                        Text("Auto-print after billing", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Send ESC/POS receipt immediately on payment",
+                            "Print the receipt as soon as a bill is completed",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -332,12 +343,19 @@ fun SettingsScreen(
                                 border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary) else null
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
-                                        Text(device.name, style = MaterialTheme.typography.titleSmall)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            device.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         Text(
                                             "${device.address} • ${if (device.isBonded) "Paired" else "Discovered"}",
                                             style = MaterialTheme.typography.bodySmall,
@@ -359,71 +377,164 @@ fun SettingsScreen(
             }
         }
 
-        // Shop Profile & Receipt Info Card
+        // Shop details
         item {
-            SettingsCard(title = "Shop & Receipt Details") {
+            SettingsCard(title = "Shop Details (printed on bill)") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = shopName,
-                        onValueChange = { shopName = it },
-                        label = { Text("Shop Name") },
+                        onValueChange = { shopName = it.take(40) },
+                        label = { Text("Shop name") },
                         leadingIcon = { Icon(Icons.Rounded.Storefront, contentDescription = null) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = shopAddress,
-                        onValueChange = { shopAddress = it },
-                        label = { Text("Address Line") },
-                        singleLine = true,
+                        onValueChange = { shopAddress = it.take(120) },
+                        label = { Text("Address") },
+                        placeholder = { Text("Shop no, street, city, PIN code") },
+                        minLines = 1,
+                        maxLines = 3,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = shopPhone,
-                        onValueChange = { shopPhone = it },
-                        label = { Text("Phone Number") },
+                        onValueChange = { shopPhone = it.filter { c -> c.isDigit() || c in "+ -" }.take(20) },
+                        label = { Text("Phone number") },
+                        placeholder = { Text("+91 98765 43210") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = currencySymbol,
-                            onValueChange = { currencySymbol = it.take(3) },
-                            label = { Text("Currency ($ / ₹)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = taxRateText,
-                            onValueChange = { taxRateText = it },
-                            label = { Text("Tax %") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
                     OutlinedTextField(
                         value = receiptFooter,
-                        onValueChange = { receiptFooter = it },
-                        label = { Text("Receipt Footer Note") },
+                        onValueChange = { receiptFooter = it.take(80) },
+                        label = { Text("Bill footer message") },
+                        placeholder = { Text("Thank you! Please visit again.") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                }
+            }
+        }
+
+        // GST & billing
+        item {
+            SettingsCard(title = "GST & Billing") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = gstin,
+                        onValueChange = { gstin = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(15) },
+                        label = { Text("GSTIN (optional)") },
+                        placeholder = { Text("e.g. 29ABCDE1234F1Z5") },
+                        singleLine = true,
+                        isError = !gstinValid,
+                        supportingText = {
+                            Text(
+                                if (!gstinValid) "GSTIN must be 15 characters, e.g. 29ABCDE1234F1Z5"
+                                else if (gstin.isBlank()) "Leave blank if not GST registered. Bill prints as \"BILL\"."
+                                else "Bills will print as \"TAX INVOICE\" with this GSTIN."
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("GST rate", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(0.0, 5.0, 18.0, 40.0).forEach { rate ->
+                            ChoiceTile(
+                                label = "${MoneyUtils.formatPercent(rate)}%",
+                                selected = taxRateValue == rate,
+                                onClick = { taxRateText = MoneyUtils.formatPercent(rate) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = taxRateText,
+                        onValueChange = { taxRateText = it.filter { c -> c.isDigit() || c == '.' }.take(5) },
+                        label = { Text("Other rate %") },
+                        isError = !taxRateValid,
+                        supportingText = {
+                            Text(
+                                if (!taxRateValid) "Enter a rate between 0 and 40"
+                                else "Split equally as CGST + SGST on the bill"
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    SettingSwitchRow(
+                        title = "Item prices include GST",
+                        subtitle = if (pricesIncludeGst) "MRP style: customer pays the listed price"
+                        else "GST is added on top of the listed price",
+                        checked = pricesIncludeGst,
+                        onCheckedChange = { pricesIncludeGst = it }
+                    )
+                    SettingSwitchRow(
+                        title = "Round off total to nearest ${settings.currencySymbol}1",
+                        subtitle = "Avoids paise in the final amount",
+                        checked = roundOffTotal,
+                        onCheckedChange = { roundOffTotal = it }
+                    )
+
+                    // Live example so the owner can see the effect of the settings.
+                    val example = BillCalculator.compute(
+                        subtotalCents = 10000L,
+                        discountCents = 0L,
+                        gstRatePercent = taxRateValue ?: 0.0,
+                        gstInclusive = pricesIncludeGst,
+                        roundOffToRupee = roundOffTotal
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Text(
+                            text = "Example: item priced ${MoneyUtils.formatMoneyShort(10000L, settings.currencySymbol)} → " +
+                                "customer pays ${MoneyUtils.formatMoney(example.totalCents, settings.currencySymbol)}" +
+                                if (example.gstCents > 0) " (GST ${MoneyUtils.formatMoney(example.gstCents, settings.currencySymbol)})" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp)
+                        )
+                    }
+
                     Button(
                         onClick = {
                             onSaveShopProfile(
-                                shopName,
-                                shopAddress,
-                                shopPhone,
-                                receiptFooter,
-                                currencySymbol,
-                                taxRateText.toDoubleOrNull() ?: 0.0
+                                ShopProfileUpdate(
+                                    shopName = shopName,
+                                    shopAddress = shopAddress,
+                                    shopPhone = shopPhone,
+                                    receiptFooter = receiptFooter,
+                                    currencySymbol = currencySymbol,
+                                    taxRatePercent = taxRateValue ?: 0.0,
+                                    gstin = gstin,
+                                    pricesIncludeGst = pricesIncludeGst,
+                                    roundOffTotal = roundOffTotal
+                                )
                             )
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        enabled = gstinValid && taxRateValid,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("save_shop_profile_button"),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Save Shop Profile")
+                        Text("Save Shop & GST Details")
                     }
                 }
             }
@@ -431,16 +542,16 @@ fun SettingsScreen(
 
         // Admin Security Card
         item {
-            SettingsCard(title = "Admin Password Protection") {
+            SettingsCard(title = "Admin PIN") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Require Admin PIN", style = MaterialTheme.typography.bodyMedium)
+                        Text("Require admin PIN", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Protect Inventory, Reports & Settings from staff access",
+                            "Staff can bill, but Inventory, Reports & Settings need the PIN",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -463,12 +574,12 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Change Admin PIN")
+                        Text("Change PIN", maxLines = 1)
                     }
                     if (settings.requireAdminPinForLock) {
                         Button(
                             onClick = onLockAdmin,
-                            modifier = Modifier.weight(0.9f),
+                            modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
@@ -477,11 +588,23 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Lock Now")
+                            Text("Lock now", maxLines = 1)
                         }
                     }
                 }
             }
+        }
+    
+        item {
+            Text(
+                text = "ZestPOS v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp)
+            )
         }
     }
 
@@ -587,4 +710,64 @@ private fun ChangeAdminPinDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+/** Format: 2-digit state code, 10-char PAN, entity number, 'Z', checksum. */
+private val GSTIN_REGEX = Regex("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
+
+@Composable
+private fun ChoiceTile(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
+) {
+    Surface(
+        modifier = modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = if (selected) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurface,
+        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
 }

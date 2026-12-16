@@ -39,8 +39,19 @@ data class SaleEntity(
     val amountTenderedCents: Long,
     val changeCents: Long,
     val itemCount: Int,
-    val printedViaBt: Boolean = false
-)
+    val printedViaBt: Boolean = false,
+    /** GST rate applied to this bill (snapshot, so old bills stay correct after rate changes). */
+    val gstRatePercent: Double = 0.0,
+    /** true when item prices on this bill included GST. */
+    val gstInclusive: Boolean = false,
+    /** Rounding adjustment added to reach the final total (can be negative). */
+    val roundOffCents: Long = 0
+) {
+    /** Value of goods before GST, after discount. */
+    val taxableValueCents: Long get() = totalCents - roundOffCents - taxCents
+    val cgstCents: Long get() = taxCents / 2
+    val sgstCents: Long get() = taxCents - cgstCents
+}
 
 @Entity(
     tableName = "sale_items",

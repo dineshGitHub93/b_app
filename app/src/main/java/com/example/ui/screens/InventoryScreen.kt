@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.style.TextAlign
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +43,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -120,6 +126,9 @@ fun InventoryScreen(
     var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
     var showCategoryDialog by remember { mutableStateOf(false) }
 
+    var productPendingDelete by remember { mutableStateOf<ProductEntity?>(null) }
+    var categoryPendingDelete by remember { mutableStateOf<CategoryEntity?>(null) }
+
     val lowStockCount = remember(products) {
         products.count { it.stockQty in 1..it.lowStockThreshold }
     }
@@ -183,8 +192,8 @@ fun InventoryScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("Inventory & Menu", style = MaterialTheme.typography.headlineSmall)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Inventory", style = MaterialTheme.typography.headlineSmall)
                         Text(
                             "${products.size} products • ${categories.size} categories",
                             style = MaterialTheme.typography.bodySmall,
@@ -216,21 +225,21 @@ fun InventoryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StockKpiPill(
-                        label = "Total SKUs",
+                        label = "Items",
                         value = "${products.size}",
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.weight(1f)
                     )
                     StockKpiPill(
-                        label = "Low Stock",
+                        label = "Low stock",
                         value = "$lowStockCount",
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.weight(1f)
                     )
                     StockKpiPill(
-                        label = "Out of Stock",
+                        label = "Out of stock",
                         value = "$outOfStockCount",
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.error,
@@ -325,7 +334,7 @@ fun InventoryScreen(
                                     editingProduct = product
                                     showProductDialog = true
                                 },
-                                onDelete = { onDeleteProduct(product) }
+                                onDelete = { productPendingDelete = product }
                             )
                         }
                     }
@@ -370,7 +379,12 @@ fun InventoryScreen(
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(category.name, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            category.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         Text(
                                             "$count product${if (count == 1) "" else "s"}",
                                             style = MaterialTheme.typography.bodySmall,
@@ -385,7 +399,7 @@ fun InventoryScreen(
                                     ) {
                                         Icon(Icons.Rounded.Edit, contentDescription = "Edit category")
                                     }
-                                    IconButton(onClick = { onDeleteCategory(category) }) {
+                                    IconButton(onClick = { categoryPendingDelete = category }) {
                                         Icon(
                                             Icons.Rounded.DeleteOutline,
                                             contentDescription = "Delete category",
@@ -426,7 +440,12 @@ fun InventoryScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(log.productName, style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                log.productName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                             Text(
                                                 "${log.reason} • ${MoneyUtils.formatDateTime(log.timestampMillis)}",
                                                 style = MaterialTheme.typography.bodySmall,
@@ -470,6 +489,32 @@ fun InventoryScreen(
         )
     }
 
+    productPendingDelete?.let { product ->
+        ConfirmDeleteDialog(
+            title = "Delete ${product.name}?",
+            message = "This removes the item from your menu. Past bills are not affected.",
+            onConfirm = {
+                onDeleteProduct(product)
+                productPendingDelete = null
+            },
+            onDismiss = { productPendingDelete = null }
+        )
+    }
+
+    categoryPendingDelete?.let { category ->
+        val count = products.count { it.categoryId == category.id }
+        ConfirmDeleteDialog(
+            title = "Delete ${category.name}?",
+            message = if (count > 0) "$count item${if (count == 1) "" else "s"} in this category will show as Uncategorized."
+            else "This category has no items.",
+            onConfirm = {
+                onDeleteCategory(category)
+                categoryPendingDelete = null
+            },
+            onDismiss = { categoryPendingDelete = null }
+        )
+    }
+
     if (showCategoryDialog) {
         AddEditCategoryDialog(
             initialCategory = editingCategory,
@@ -496,11 +541,19 @@ private fun StockKpiPill(
         color = containerColor
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(value, style = MaterialTheme.typography.titleLarge, color = contentColor)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = contentColor)
+            Text(value, style = MaterialTheme.typography.titleLarge, color = contentColor, maxLines = 1)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor,
+                maxLines = 1,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
@@ -541,9 +594,11 @@ private fun InventoryProductRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "$categoryName • ${MoneyUtils.formatMoney(product.priceCents, currencySymbol)} / ${product.unitLabel}",
+                        text = "${MoneyUtils.formatMoneyShort(product.priceCents, currencySymbol)} / ${product.unitLabel} • $categoryName",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_product_${product.id}")) {
@@ -565,6 +620,7 @@ private fun InventoryProductRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
+                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                     shape = RoundedCornerShape(10.dp),
                     color = when {
                         isOut -> MaterialTheme.colorScheme.errorContainer
@@ -579,12 +635,14 @@ private fun InventoryProductRow(
                             else -> "In stock: ${product.stockQty} ${product.unitLabel}"
                         },
                         style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = when {
                             isOut -> MaterialTheme.colorScheme.error
                             isLow -> MaterialTheme.colorScheme.onTertiaryContainer
                             else -> MaterialTheme.colorScheme.onSecondaryContainer
                         },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
 
@@ -592,46 +650,31 @@ private fun InventoryProductRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onAdjustStock(-1) },
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(10.dp)
+                    StockStepButton(
+                        onClick = { onAdjustStock(-1) },
+                        enabled = !isOut,
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        Icon(
-                            Icons.Rounded.Remove,
-                            contentDescription = "Decrease stock",
-                            modifier = Modifier.padding(8.dp).size(18.dp)
-                        )
+                        Icon(Icons.Rounded.Remove, contentDescription = "Decrease stock", modifier = Modifier.size(18.dp))
                     }
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onAdjustStock(1) },
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(10.dp)
+                    StockStepButton(
+                        onClick = { onAdjustStock(1) },
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = "Increase stock",
-                            modifier = Modifier.padding(8.dp).size(18.dp)
-                        )
+                        Icon(Icons.Rounded.Add, contentDescription = "Increase stock", modifier = Modifier.size(18.dp))
                     }
-                    Surface(
+                    StockStepButton(
+                        onClick = { onAdjustStock(10) },
+                        highlighted = true,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onAdjustStock(10) }
-                            .testTag("restock_10_${product.id}"),
-                        color = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary,
-                        shape = RoundedCornerShape(10.dp)
+                            .height(40.dp)
+                            .widthIn(min = 52.dp)
+                            .testTag("restock_10_${product.id}")
                     ) {
                         Text(
                             text = "+10",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -655,12 +698,12 @@ private fun AddEditProductDialog(
     }
     var priceText by remember {
         mutableStateOf(
-            if (initialProduct != null) MoneyUtils.formatPlainDecimal(initialProduct.priceCents) else ""
+            if (initialProduct != null) MoneyUtils.formatEditableAmount(initialProduct.priceCents) else ""
         )
     }
     var stockText by remember { mutableStateOf((initialProduct?.stockQty ?: 20).toString()) }
     var thresholdText by remember { mutableStateOf((initialProduct?.lowStockThreshold ?: 5).toString()) }
-    var unitLabel by remember { mutableStateOf(initialProduct?.unitLabel ?: "cup") }
+    var unitLabel by remember { mutableStateOf(initialProduct?.unitLabel ?: "glass") }
     var iconKey by remember { mutableStateOf(initialProduct?.iconKey ?: "juice_orange") }
     var isActive by remember { mutableStateOf(initialProduct?.isActive ?: true) }
     var categoryExpanded by remember { mutableStateOf(false) }
@@ -682,7 +725,7 @@ private fun AddEditProductDialog(
                     value = name,
                     onValueChange = { name = it; errorMsg = null },
                     label = { Text("Product Name") },
-                    placeholder = { Text("e.g. Fresh Lime Soda") },
+                    placeholder = { Text("e.g. Lemon Soda") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("product_name_input")
                 )
@@ -721,7 +764,8 @@ private fun AddEditProductDialog(
                     OutlinedTextField(
                         value = priceText,
                         onValueChange = { priceText = it; errorMsg = null },
-                        label = { Text("Price ($currencySymbol)") },
+                        label = { Text("Price") },
+                        prefix = { Text(currencySymbol) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("product_price_input")
@@ -730,7 +774,7 @@ private fun AddEditProductDialog(
                         value = unitLabel,
                         onValueChange = { unitLabel = it },
                         label = { Text("Unit") },
-                        placeholder = { Text("cup") },
+                        placeholder = { Text("glass / pc / kg") },
                         singleLine = true,
                         modifier = Modifier.weight(0.8f)
                     )
@@ -760,7 +804,11 @@ private fun AddEditProductDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Show on POS Billing", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Show on Billing screen",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
                     Switch(checked = isActive, onCheckedChange = { isActive = it })
                 }
 
@@ -841,6 +889,7 @@ private fun AddEditProductDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddEditCategoryDialog(
     initialCategory: CategoryEntity?,
@@ -861,13 +910,16 @@ private fun AddEditCategoryDialog(
                     value = name,
                     onValueChange = { name = it; errorMsg = null },
                     label = { Text("Category Name") },
-                    placeholder = { Text("e.g. Milkshakes") },
+                    placeholder = { Text("e.g. Lassi & Buttermilk") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("Tri-Color Accent", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Colour", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     val slotNames = listOf("Coral", "Emerald", "Saffron")
                     val slotColors = listOf(
                         MaterialTheme.colorScheme.primary,
@@ -891,8 +943,11 @@ private fun AddEditCategoryDialog(
                     }
                 }
 
-                Text("Category Icon", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Icon", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     ProductIconCatalog.categoryIcons.forEach { (key, vector) ->
                         val selected = iconKey == key
                         Surface(
@@ -941,6 +996,58 @@ private fun AddEditCategoryDialog(
             ) {
                 Text("Save")
             }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun StockStepButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    highlighted: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        color = if (highlighted) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = when {
+            highlighted -> MaterialTheme.colorScheme.onSecondary
+            enabled -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        },
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDeleteDialog(
+    title: String,
+    message: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) { Text("Delete") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }

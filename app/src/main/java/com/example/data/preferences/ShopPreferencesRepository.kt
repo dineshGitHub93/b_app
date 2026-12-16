@@ -21,12 +21,19 @@ enum class ThemeMode {
 
 data class ShopSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val shopName: String = "Zest Juice Bar",
-    val shopAddress: String = "124 Market Street",
-    val shopPhone: String = "+1 (555) 234-5678",
-    val receiptFooter: String = "Freshly pressed daily. Thank you!",
-    val currencySymbol: String = "$",
+    val shopName: String = DEFAULT_SHOP_NAME,
+    val shopAddress: String = DEFAULT_SHOP_ADDRESS,
+    val shopPhone: String = DEFAULT_SHOP_PHONE,
+    val receiptFooter: String = DEFAULT_RECEIPT_FOOTER,
+    val currencySymbol: String = DEFAULT_CURRENCY,
+    /** GST rate in percent (0, 5, 18 or 40 under GST 2.0). */
     val taxRatePercent: Double = 0.0,
+    /** 15-character GSTIN. Blank for shops not registered under GST. */
+    val gstin: String = "",
+    /** true = product prices already include GST (MRP style). */
+    val pricesIncludeGst: Boolean = true,
+    /** Round the bill total to the nearest rupee. */
+    val roundOffTotal: Boolean = true,
     val printerName: String = "",
     val printerAddress: String = "",
     val printerPaperWidthMm: Int = 58,
@@ -34,6 +41,25 @@ data class ShopSettings(
     val adminPinHash: String = sha256("1234"),
     val isUsingDefaultPin: Boolean = true,
     val requireAdminPinForLock: Boolean = true
+)
+
+const val DEFAULT_SHOP_NAME = "Zest Juice Centre"
+const val DEFAULT_SHOP_ADDRESS = "Shop 12, MG Road, Bengaluru 560001"
+const val DEFAULT_SHOP_PHONE = "+91 98765 43210"
+const val DEFAULT_RECEIPT_FOOTER = "Thank you! Please visit again."
+const val DEFAULT_CURRENCY = "₹"
+
+/** Values saved together from the Shop & Billing settings card. */
+data class ShopProfileUpdate(
+    val shopName: String,
+    val shopAddress: String,
+    val shopPhone: String,
+    val receiptFooter: String,
+    val currencySymbol: String,
+    val taxRatePercent: Double,
+    val gstin: String,
+    val pricesIncludeGst: Boolean,
+    val roundOffTotal: Boolean
 )
 
 fun sha256(input: String): String {
@@ -51,6 +77,9 @@ class ShopPreferencesRepository(private val context: Context) {
         val RECEIPT_FOOTER = stringPreferencesKey("receipt_footer")
         val CURRENCY_SYMBOL = stringPreferencesKey("currency_symbol")
         val TAX_RATE_PERCENT = doublePreferencesKey("tax_rate_percent")
+        val GSTIN = stringPreferencesKey("gstin")
+        val PRICES_INCLUDE_GST = booleanPreferencesKey("prices_include_gst")
+        val ROUND_OFF_TOTAL = booleanPreferencesKey("round_off_total")
         val PRINTER_NAME = stringPreferencesKey("printer_name")
         val PRINTER_ADDRESS = stringPreferencesKey("printer_address")
         val PRINTER_PAPER_WIDTH = intPreferencesKey("printer_paper_width")
@@ -68,12 +97,15 @@ class ShopPreferencesRepository(private val context: Context) {
         }
         ShopSettings(
             themeMode = mode,
-            shopName = prefs[Keys.SHOP_NAME] ?: "Zest Juice Bar",
-            shopAddress = prefs[Keys.SHOP_ADDRESS] ?: "124 Market Street",
-            shopPhone = prefs[Keys.SHOP_PHONE] ?: "+1 (555) 234-5678",
-            receiptFooter = prefs[Keys.RECEIPT_FOOTER] ?: "Freshly pressed daily. Thank you!",
-            currencySymbol = prefs[Keys.CURRENCY_SYMBOL] ?: "$",
+            shopName = prefs[Keys.SHOP_NAME] ?: DEFAULT_SHOP_NAME,
+            shopAddress = prefs[Keys.SHOP_ADDRESS] ?: DEFAULT_SHOP_ADDRESS,
+            shopPhone = prefs[Keys.SHOP_PHONE] ?: DEFAULT_SHOP_PHONE,
+            receiptFooter = prefs[Keys.RECEIPT_FOOTER] ?: DEFAULT_RECEIPT_FOOTER,
+            currencySymbol = prefs[Keys.CURRENCY_SYMBOL] ?: DEFAULT_CURRENCY,
             taxRatePercent = prefs[Keys.TAX_RATE_PERCENT] ?: 0.0,
+            gstin = prefs[Keys.GSTIN] ?: "",
+            pricesIncludeGst = prefs[Keys.PRICES_INCLUDE_GST] ?: true,
+            roundOffTotal = prefs[Keys.ROUND_OFF_TOTAL] ?: true,
             printerName = prefs[Keys.PRINTER_NAME] ?: "",
             printerAddress = prefs[Keys.PRINTER_ADDRESS] ?: "",
             printerPaperWidthMm = prefs[Keys.PRINTER_PAPER_WIDTH] ?: 58,
@@ -88,21 +120,17 @@ class ShopPreferencesRepository(private val context: Context) {
         context.shopDataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
-    suspend fun updateShopProfile(
-        shopName: String,
-        shopAddress: String,
-        shopPhone: String,
-        receiptFooter: String,
-        currencySymbol: String,
-        taxRatePercent: Double
-    ) {
+    suspend fun updateShopProfile(update: ShopProfileUpdate) {
         context.shopDataStore.edit { prefs ->
-            prefs[Keys.SHOP_NAME] = shopName.ifBlank { "My Shop" }
-            prefs[Keys.SHOP_ADDRESS] = shopAddress
-            prefs[Keys.SHOP_PHONE] = shopPhone
-            prefs[Keys.RECEIPT_FOOTER] = receiptFooter
-            prefs[Keys.CURRENCY_SYMBOL] = currencySymbol.ifBlank { "$" }
-            prefs[Keys.TAX_RATE_PERCENT] = taxRatePercent.coerceIn(0.0, 50.0)
+            prefs[Keys.SHOP_NAME] = update.shopName.trim().ifBlank { "My Shop" }
+            prefs[Keys.SHOP_ADDRESS] = update.shopAddress.trim()
+            prefs[Keys.SHOP_PHONE] = update.shopPhone.trim()
+            prefs[Keys.RECEIPT_FOOTER] = update.receiptFooter.trim()
+            prefs[Keys.CURRENCY_SYMBOL] = update.currencySymbol.trim().ifBlank { DEFAULT_CURRENCY }
+            prefs[Keys.TAX_RATE_PERCENT] = update.taxRatePercent.coerceIn(0.0, 40.0)
+            prefs[Keys.GSTIN] = update.gstin.trim().uppercase()
+            prefs[Keys.PRICES_INCLUDE_GST] = update.pricesIncludeGst
+            prefs[Keys.ROUND_OFF_TOTAL] = update.roundOffTotal
         }
     }
 

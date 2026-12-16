@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.rounded.Share
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,7 +63,7 @@ import com.example.R
 import com.example.data.local.SaleWithItems
 import com.example.data.preferences.ShopSettings
 import com.example.printing.EscPosReceiptBuilder
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.ReceiptMonoFontFamily
 import com.example.util.MoneyUtils
 
 @Composable
@@ -161,7 +164,7 @@ fun AdminPinGateScreen(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(
-                            text = "Default Admin PIN: 1234 (Change anytime in Settings)",
+                            text = "Default PIN is 1234. Change it in Settings.",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -317,6 +320,7 @@ fun ReceiptPreviewSheet(
     settings: ShopSettings,
     isPrinting: Boolean,
     onPrintClick: () -> Unit,
+    onShareClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -365,7 +369,7 @@ fun ReceiptPreviewSheet(
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = "${MoneyUtils.formatMoney(sale.totalCents, settings.currencySymbol)} • ${sale.paymentMethod}",
+                            text = "${MoneyUtils.formatMoney(sale.totalCents, settings.currencySymbol)} • ${EscPosReceiptBuilder.paymentLabel(sale.paymentMethod)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.secondary,
                             fontWeight = FontWeight.SemiBold
@@ -392,12 +396,17 @@ fun ReceiptPreviewSheet(
                 Column(modifier = Modifier.padding(16.dp)) {
                     TriColorAccentStrip(height = 3.dp)
                     Spacer(Modifier.height(12.dp))
+                    // One printer line = one screen line; scroll sideways on narrow phones (80 mm paper).
                     Text(
                         text = receiptText,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                        fontFamily = ReceiptMonoFontFamily,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        softWrap = false,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 12.dp)
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(Modifier.height(8.dp))
@@ -433,27 +442,12 @@ fun ReceiptPreviewSheet(
 
             Spacer(Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .testTag("receipt_done_button"),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("New Order")
-                }
-
-                Button(
-                    onClick = onPrintClick,
+            Button(
+                onClick = onPrintClick,
                     enabled = !isPrinting,
                     modifier = Modifier
-                        .weight(1.4f)
-                        .height(50.dp)
+                        .fillMaxWidth()
+                        .height(52.dp)
                         .testTag("print_bluetooth_receipt_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -478,6 +472,35 @@ fun ReceiptPreviewSheet(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.print_receipt))
                     }
+                }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onShareClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("share_receipt_button"),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share bill", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("receipt_done_button"),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("New bill", maxLines = 1)
                 }
             }
         }
