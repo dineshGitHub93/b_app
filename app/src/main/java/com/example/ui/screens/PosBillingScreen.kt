@@ -541,8 +541,8 @@ private fun PosProductTile(
     onTapAdd: () -> Unit,
     onTapMinus: () -> Unit
 ) {
-    val isOutOfStock = product.stockQty <= 0
-    val isLowStock = product.stockQty in 1..product.lowStockThreshold
+    val isOutOfStock = product.isOutOfStock
+    val isLowStock = product.isLowStock
     val borderColor = when {
         qtyInCart > 0 -> MaterialTheme.colorScheme.primary
         isOutOfStock -> MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
@@ -581,7 +581,7 @@ private fun PosProductTile(
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
-                } else {
+                } else if (product.trackStock) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = when {

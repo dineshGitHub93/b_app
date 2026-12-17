@@ -346,6 +346,7 @@ fun ZestPosApp(viewModel: PosViewModel) {
                                 onSelectPrinter = viewModel::selectPrinter,
                                 onClearPrinter = viewModel::clearSelectedPrinter,
                                 onPrinterConfigChange = viewModel::setPrinterConfig,
+                                onPrinterCharsPerLineChange = viewModel::setPrinterCharsPerLine,
                                 onTestPrint = viewModel::printTestReceipt,
                                 onSaveShopProfile = viewModel::updateShopProfile,
                                 onRequirePinToggle = viewModel::setRequireAdminPin,

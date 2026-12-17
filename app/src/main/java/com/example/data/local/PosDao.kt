@@ -97,7 +97,7 @@ interface PosDao {
 
         for ((productId, qtySold) in stockUpdates) {
             val current = getProductById(productId)
-            if (current != null) {
+            if (current != null && current.trackStock) {
                 val updatedQty = (current.stockQty - qtySold).coerceAtLeast(0)
                 updateProduct(current.copy(stockQty = updatedQty))
                 insertStockAdjustment(

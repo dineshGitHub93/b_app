@@ -130,18 +130,18 @@ fun InventoryScreen(
     var categoryPendingDelete by remember { mutableStateOf<CategoryEntity?>(null) }
 
     val lowStockCount = remember(products) {
-        products.count { it.stockQty in 1..it.lowStockThreshold }
+        products.count { it.isLowStock }
     }
     val outOfStockCount = remember(products) {
-        products.count { it.stockQty <= 0 }
+        products.count { it.isOutOfStock }
     }
     val catMap = remember(categories) { categories.associateBy { it.id } }
 
     val filteredProducts = remember(products, stockFilter, query) {
         products.filter { p ->
             val matchesFilter = when (stockFilter) {
-                1 -> p.stockQty in 1..p.lowStockThreshold
-                2 -> p.stockQty <= 0
+                1 -> p.isLowStock
+                2 -> p.isOutOfStock
                 else -> true
             }
             val matchesQuery = query.isBlank() || p.name.contains(query, ignoreCase = true)
@@ -567,8 +567,8 @@ private fun InventoryProductRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val isLow = product.stockQty in 1..product.lowStockThreshold
-    val isOut = product.stockQty <= 0
+    val isLow = product.isLowStock
+    val isOut = product.isOutOfStock
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -623,6 +623,7 @@ private fun InventoryProductRow(
                     modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                     shape = RoundedCornerShape(10.dp),
                     color = when {
+                        !product.trackStock -> MaterialTheme.colorScheme.surfaceContainerHigh
                         isOut -> MaterialTheme.colorScheme.errorContainer
                         isLow -> MaterialTheme.colorScheme.tertiaryContainer
                         else -> MaterialTheme.colorScheme.secondaryContainer
@@ -630,6 +631,7 @@ private fun InventoryProductRow(
                 ) {
                     Text(
                         text = when {
+                            !product.trackStock -> "Made to order • stock not tracked"
                             isOut -> "Out of stock"
                             isLow -> "Low: ${product.stockQty} ${product.unitLabel}"
                             else -> "In stock: ${product.stockQty} ${product.unitLabel}"
@@ -638,6 +640,7 @@ private fun InventoryProductRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         color = when {
+                            !product.trackStock -> MaterialTheme.colorScheme.onSurfaceVariant
                             isOut -> MaterialTheme.colorScheme.error
                             isLow -> MaterialTheme.colorScheme.onTertiaryContainer
                             else -> MaterialTheme.colorScheme.onSecondaryContainer
@@ -646,7 +649,7 @@ private fun InventoryProductRow(
                     )
                 }
 
-                Row(
+                if (product.trackStock) Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -706,6 +709,7 @@ private fun AddEditProductDialog(
     var unitLabel by remember { mutableStateOf(initialProduct?.unitLabel ?: "glass") }
     var iconKey by remember { mutableStateOf(initialProduct?.iconKey ?: "juice_orange") }
     var isActive by remember { mutableStateOf(initialProduct?.isActive ?: true) }
+    var trackStock by remember { mutableStateOf(initialProduct?.trackStock ?: true) }
     var categoryExpanded by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -780,11 +784,27 @@ private fun AddEditProductDialog(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Track stock", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (trackStock) "Count stock and warn when it runs low"
+                            else "Made to order (e.g. fresh juice): never shows out of stock",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = trackStock, onCheckedChange = { trackStock = it })
+                }
+
+                if (trackStock) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = stockText,
                         onValueChange = { stockText = it.filter { c -> c.isDigit() } },
-                        label = { Text("Stock Qty") },
+                        label = { Text("Stock qty") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -792,7 +812,7 @@ private fun AddEditProductDialog(
                     OutlinedTextField(
                         value = thresholdText,
                         onValueChange = { thresholdText = it.filter { c -> c.isDigit() } },
-                        label = { Text("Low Alert") },
+                        label = { Text("Warn below") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -864,6 +884,10 @@ private fun AddEditProductDialog(
                         errorMsg = "Create a category first."
                         return@Button
                     }
+                    if (trackStock && stockText.toIntOrNull() == null) {
+                        errorMsg = "Enter the stock quantity, or turn off Track stock."
+                        return@Button
+                    }
                     onSave(
                         ProductEntity(
                             id = initialProduct?.id ?: 0L,
@@ -874,7 +898,8 @@ private fun AddEditProductDialog(
                             lowStockThreshold = thresholdText.toIntOrNull() ?: 5,
                             iconKey = iconKey,
                             unitLabel = unitLabel.trim().ifEmpty { "pcs" },
-                            isActive = isActive
+                            isActive = isActive,
+                            trackStock = trackStock
                         )
                     )
                 },

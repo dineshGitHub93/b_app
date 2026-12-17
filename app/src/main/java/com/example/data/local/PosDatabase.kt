@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
         SaleItemEntity::class,
         StockAdjustmentEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -31,6 +31,13 @@ abstract class PosDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE sales ADD COLUMN gstRatePercent REAL NOT NULL DEFAULT 0.0")
                 db.execSQL("ALTER TABLE sales ADD COLUMN gstInclusive INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE sales ADD COLUMN roundOffCents INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v3 adds per-item stock tracking (on by default, so existing items behave as before). */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN trackStock INTEGER NOT NULL DEFAULT 1")
             }
         }
 
@@ -49,7 +56,7 @@ abstract class PosDatabase : RoomDatabase() {
                 appContext,
                 PosDatabase::class.java,
                 "zestpos_offline.db"
-            ).addMigrations(MIGRATION_1_2)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(object : Callback() {
                 override fun onCreate(supportDb: SupportSQLiteDatabase) {
                     super.onCreate(supportDb)
@@ -78,23 +85,23 @@ abstract class PosDatabase : RoomDatabase() {
             // Sample menu with typical Indian juice-centre prices (in paise). Edit freely in Inventory.
             val starterProducts = listOf(
                 ProductEntity(name = "Mosambi Juice", categoryId = juiceCatId, priceCents = 5000,
-                    stockQty = 40, lowStockThreshold = 8, iconKey = "juice_orange", unitLabel = "glass"),
+                    stockQty = 40, lowStockThreshold = 8, iconKey = "juice_orange", unitLabel = "glass", trackStock = false),
                 ProductEntity(name = "Alphonso Mango Juice", categoryId = juiceCatId, priceCents = 9000,
-                    stockQty = 24, lowStockThreshold = 5, iconKey = "juice_mango", unitLabel = "glass"),
+                    stockQty = 24, lowStockThreshold = 5, iconKey = "juice_mango", unitLabel = "glass", trackStock = false),
                 ProductEntity(name = "Watermelon Juice", categoryId = juiceCatId, priceCents = 4000,
-                    stockQty = 30, lowStockThreshold = 6, iconKey = "juice_watermelon", unitLabel = "glass"),
+                    stockQty = 30, lowStockThreshold = 6, iconKey = "juice_watermelon", unitLabel = "glass", trackStock = false),
                 ProductEntity(name = "Anar (Pomegranate)", categoryId = juiceCatId, priceCents = 8000,
-                    stockQty = 14, lowStockThreshold = 4, iconKey = "juice_berry", unitLabel = "glass"),
+                    stockQty = 14, lowStockThreshold = 4, iconKey = "juice_berry", unitLabel = "glass", trackStock = false),
                 ProductEntity(name = "Strawberry Shake", categoryId = shakeCatId, priceCents = 10000,
-                    stockQty = 18, lowStockThreshold = 5, iconKey = "smoothie_berry", unitLabel = "glass"),
+                    stockQty = 18, lowStockThreshold = 5, iconKey = "smoothie_berry", unitLabel = "glass", trackStock = false),
                 ProductEntity(name = "Pineapple Shake", categoryId = shakeCatId, priceCents = 9000,
-                    stockQty = 20, lowStockThreshold = 5, iconKey = "juice_pineapple", unitLabel = "glass"),
+                    stockQty = 20, lowStockThreshold = 5, iconKey = "juice_pineapple", unitLabel = "glass", trackStock = false),
                 ProductEntity(name = "Banana Dry Fruit Shake", categoryId = shakeCatId, priceCents = 11000,
-                    stockQty = 15, lowStockThreshold = 4, iconKey = "smoothie_cup", unitLabel = "glass"),
+                    stockQty = 15, lowStockThreshold = 4, iconKey = "smoothie_cup", unitLabel = "glass", trackStock = false),
                 ProductEntity(name = "Sugarcane Juice", categoryId = coolerCatId, priceCents = 3000,
-                    stockQty = 50, lowStockThreshold = 10, iconKey = "juice_green", unitLabel = "glass"),
+                    stockQty = 50, lowStockThreshold = 10, iconKey = "juice_green", unitLabel = "glass", trackStock = false),
                 ProductEntity(name = "Amla Ginger Shot", categoryId = coolerCatId, priceCents = 4000,
-                    stockQty = 35, lowStockThreshold = 8, iconKey = "shot_ginger", unitLabel = "shot"),
+                    stockQty = 35, lowStockThreshold = 8, iconKey = "shot_ginger", unitLabel = "shot", trackStock = false),
                 ProductEntity(name = "Cold Coffee", categoryId = coolerCatId, priceCents = 8000,
                     stockQty = 4, lowStockThreshold = 5, iconKey = "coffee_iced", unitLabel = "glass"),
                 ProductEntity(name = "Fruit Chaat Bowl", categoryId = snackCatId, priceCents = 7000,

@@ -37,6 +37,8 @@ data class ShopSettings(
     val printerName: String = "",
     val printerAddress: String = "",
     val printerPaperWidthMm: Int = 58,
+    /** 0 = automatic from paper width; otherwise 32 / 42 / 48 characters per printed line. */
+    val printerCharsPerLine: Int = 0,
     val autoPrintReceipt: Boolean = false,
     val adminPinHash: String = sha256("1234"),
     val isUsingDefaultPin: Boolean = true,
@@ -83,6 +85,7 @@ class ShopPreferencesRepository(private val context: Context) {
         val PRINTER_NAME = stringPreferencesKey("printer_name")
         val PRINTER_ADDRESS = stringPreferencesKey("printer_address")
         val PRINTER_PAPER_WIDTH = intPreferencesKey("printer_paper_width")
+        val PRINTER_CHARS_PER_LINE = intPreferencesKey("printer_chars_per_line")
         val AUTO_PRINT_RECEIPT = booleanPreferencesKey("auto_print_receipt")
         val ADMIN_PIN_HASH = stringPreferencesKey("admin_pin_hash")
         val IS_DEFAULT_PIN = booleanPreferencesKey("is_default_pin")
@@ -109,6 +112,7 @@ class ShopPreferencesRepository(private val context: Context) {
             printerName = prefs[Keys.PRINTER_NAME] ?: "",
             printerAddress = prefs[Keys.PRINTER_ADDRESS] ?: "",
             printerPaperWidthMm = prefs[Keys.PRINTER_PAPER_WIDTH] ?: 58,
+            printerCharsPerLine = prefs[Keys.PRINTER_CHARS_PER_LINE] ?: 0,
             autoPrintReceipt = prefs[Keys.AUTO_PRINT_RECEIPT] ?: false,
             adminPinHash = prefs[Keys.ADMIN_PIN_HASH] ?: sha256("1234"),
             isUsingDefaultPin = prefs[Keys.IS_DEFAULT_PIN] ?: true,
@@ -152,6 +156,12 @@ class ShopPreferencesRepository(private val context: Context) {
         context.shopDataStore.edit { prefs ->
             prefs[Keys.PRINTER_PAPER_WIDTH] = if (paperWidthMm == 80) 80 else 58
             prefs[Keys.AUTO_PRINT_RECEIPT] = autoPrint
+        }
+    }
+
+    suspend fun setPrinterCharsPerLine(chars: Int) {
+        context.shopDataStore.edit { prefs ->
+            prefs[Keys.PRINTER_CHARS_PER_LINE] = if (chars in 24..64) chars else 0
         }
     }
 

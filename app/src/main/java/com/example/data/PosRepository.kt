@@ -51,6 +51,7 @@ class PosRepository(private val dao: PosDao) {
     suspend fun deleteProduct(productId: Long) = dao.deleteProductById(productId)
 
     suspend fun restockOrAdjustProduct(product: ProductEntity, deltaQty: Int, reason: String) {
+        if (!product.trackStock) return
         val newQty = (product.stockQty + deltaQty).coerceAtLeast(0)
         val actualDelta = newQty - product.stockQty
         dao.updateProduct(product.copy(stockQty = newQty))

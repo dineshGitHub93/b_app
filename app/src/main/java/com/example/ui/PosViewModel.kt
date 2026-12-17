@@ -148,13 +148,13 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addToCart(product: ProductEntity) {
-        if (product.stockQty <= 0) {
+        if (product.isOutOfStock) {
             emitMessage("${product.name} is out of stock. Restock in Inventory.")
             return
         }
         val currentMap = _cartQuantities.value.toMutableMap()
         val existingQty = currentMap[product.id] ?: 0
-        if (existingQty >= product.stockQty) {
+        if (product.trackStock && existingQty >= product.stockQty) {
             emitMessage("Only ${product.stockQty} ${product.unitLabel} left in stock.")
             return
         }
@@ -332,6 +332,12 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun setPrinterConfig(paperWidthMm: Int, autoPrint: Boolean) {
         viewModelScope.launch {
             preferences.setPrinterConfig(paperWidthMm, autoPrint)
+        }
+    }
+
+    fun setPrinterCharsPerLine(chars: Int) {
+        viewModelScope.launch {
+            preferences.setPrinterCharsPerLine(chars)
         }
     }
 
