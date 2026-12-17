@@ -99,7 +99,7 @@ class ExampleRobolectricTest {
             listOf(saleWithItems),
             settings
         )
-        assertTrue(csv.contains("Daily Sales Summary Report"))
+        assertTrue(csv.contains("Sales Summary Report"))
         assertTrue(csv.contains("Valencia Orange"))
         assertTrue(csv.contains("13.00"))
     }

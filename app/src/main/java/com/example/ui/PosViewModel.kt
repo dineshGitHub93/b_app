@@ -28,6 +28,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import com.example.util.MoneyUtils
+import com.example.util.ReportPeriod
+import com.example.util.ReportRange
+import com.example.util.ReportRanges
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -71,19 +76,32 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = emptyList()
         )
 
-    private val _selectedDateKey = MutableStateFlow(PosRepository.todayDateKey())
-    val selectedDateKey: StateFlow<String> = _selectedDateKey.asStateFlow()
+    // Reports: a period (day/week/month) and an anchor date inside it.
+    private val _reportPeriod = MutableStateFlow(ReportPeriod.DAY)
+    private val _reportAnchorKey = MutableStateFlow(PosRepository.todayDateKey())
 
-    val selectedDateSales: StateFlow<List<SaleWithItems>> = _selectedDateKey
-        .flatMapLatest { dateKey -> repository.observeSalesForDate(dateKey) }
+    val reportRange: StateFlow<ReportRange> = combine(_reportPeriod, _reportAnchorKey) { period, anchor ->
+        ReportRanges.compute(period, anchor)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = ReportRanges.compute(ReportPeriod.DAY, PosRepository.todayDateKey())
+    )
+
+    /** All bills in the report range, including cancelled ones (shown struck through). */
+    val reportSales: StateFlow<List<SaleWithItems>> = reportRange
+        .flatMapLatest { range -> repository.observeSalesInRange(range.startKey, range.endKey) }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
 
+    /** Today's completed (not cancelled) bills, for the Billing header. */
     val todaySales: StateFlow<List<SaleWithItems>> =
-        repository.observeSalesForDate(PosRepository.todayDateKey()).stateIn(
+        repository.observeSalesForDate(PosRepository.todayDateKey())
+            .map { list -> list.filterNot { it.sale.isCancelled } }
+            .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
@@ -429,14 +447,52 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun selectReportDate(dateKey: String) {
-        _selectedDateKey.value = dateKey
+    fun setReportPeriod(period: ReportPeriod) {
+        _reportPeriod.value = period
     }
 
-    fun buildDailyCsv(): String {
-        val dateKey = _selectedDateKey.value
-        val sales = selectedDateSales.value
-        return CsvReportExporter.buildDailySalesCsv(dateKey, sales, settings.value)
+    /** direction: -1 = previous period, +1 = next period (never beyond today). */
+    fun shiftReportPeriod(direction: Int) {
+        val today = PosRepository.todayDateKey()
+        val next = ReportRanges.shift(_reportPeriod.value, _reportAnchorKey.value, direction)
+        val nextRange = ReportRanges.compute(_reportPeriod.value, next)
+        if (direction > 0 && nextRange.startKey > today) return
+        _reportAnchorKey.value = if (next > today) today else next
+    }
+
+    fun resetReportToToday() {
+        _reportAnchorKey.value = PosRepository.todayDateKey()
+    }
+
+    fun buildReportCsv(): String {
+        val range = reportRange.value
+        val label = if (range.isSingleDay) range.startKey else "${range.startKey} to ${range.endKey}"
+        return CsvReportExporter.buildDailySalesCsv(label, reportSales.value.sortedBy { it.sale.timestampMillis }, settings.value)
+    }
+
+    /** Checks the admin PIN without unlocking the admin screens (used to approve a cancellation). */
+    fun verifyAdminPin(pinAttempt: String): Boolean =
+        sha256(pinAttempt) == settings.value.adminPinHash
+
+    /** Cancels (refunds) a bill: kept for records, removed from totals, items returned to stock. */
+    fun cancelSale(saleWithItems: SaleWithItems, reason: String) {
+        viewModelScope.launch {
+            val sale = saleWithItems.sale
+            val ok = repository.cancelSale(sale.id, reason)
+            if (!ok) {
+                emitMessage("Bill ${sale.receiptNumber} is already cancelled.")
+                return@launch
+            }
+            val refreshed = repository.getSaleWithItems(sale.id)
+            if (refreshed != null && _activeReceiptSale.value?.sale?.id == sale.id) {
+                _activeReceiptSale.value = refreshed
+            }
+            val amount = MoneyUtils.formatMoney(sale.totalCents, settings.value.currencySymbol)
+            emitMessage(
+                "Bill ${sale.receiptNumber} cancelled. Refund $amount by " +
+                    EscPosReceiptBuilder.paymentLabel(sale.paymentMethod) + "."
+            )
+        }
     }
 
     fun emitMessage(message: String) {

@@ -113,8 +113,8 @@ fun ZestPosApp(viewModel: PosViewModel) {
     val selectedCategoryId by viewModel.selectedCategoryId.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val todaySales by viewModel.todaySales.collectAsStateWithLifecycle()
-    val selectedDateKey by viewModel.selectedDateKey.collectAsStateWithLifecycle()
-    val selectedDateSales by viewModel.selectedDateSales.collectAsStateWithLifecycle()
+    val reportRange by viewModel.reportRange.collectAsStateWithLifecycle()
+    val reportSales by viewModel.reportSales.collectAsStateWithLifecycle()
     val isAdminUnlocked by viewModel.isAdminUnlocked.collectAsStateWithLifecycle()
     val activeReceiptSale by viewModel.activeReceiptSale.collectAsStateWithLifecycle()
     val isPrinting by viewModel.isPrinting.collectAsStateWithLifecycle()
@@ -138,10 +138,10 @@ fun ZestPosApp(viewModel: PosViewModel) {
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
         if (uri != null) {
-            val csv = viewModel.buildDailyCsv()
+            val csv = viewModel.buildReportCsv()
             val saved = CsvReportExporter.writeCsvToUri(context, uri, csv)
             viewModel.emitMessage(
-                if (saved) "Daily sales CSV exported successfully."
+                if (saved) "Sales CSV saved."
                 else "Could not save CSV file."
             )
         }
@@ -296,19 +296,21 @@ fun ZestPosApp(viewModel: PosViewModel) {
                             ReportsScreen(
                                 settings = settings,
                                 isAdminUnlocked = isAdminUnlocked,
-                                selectedDateKey = selectedDateKey,
-                                salesForDate = selectedDateSales,
+                                range = reportRange,
+                                sales = reportSales,
                                 onUnlockAdmin = viewModel::unlockAdmin,
                                 onLockAdmin = viewModel::lockAdmin,
-                                onSelectDateKey = viewModel::selectReportDate,
+                                onSelectPeriod = viewModel::setReportPeriod,
+                                onShiftPeriod = viewModel::shiftReportPeriod,
+                                onGoToToday = viewModel::resetReportToToday,
                                 onExportCsvSave = {
-                                    csvCreateLauncher.launch("ZestPOS_Sales_$selectedDateKey.csv")
+                                    csvCreateLauncher.launch("ZestPOS_Sales_${reportRange.fileSuffix()}.csv")
                                 },
                                 onShareCsv = {
-                                    val csv = viewModel.buildDailyCsv()
+                                    val csv = viewModel.buildReportCsv()
                                     val intent = CsvReportExporter.createShareIntent(
                                         context,
-                                        selectedDateKey,
+                                        reportRange.fileSuffix(),
                                         csv
                                     )
                                     if (intent != null) {
@@ -377,7 +379,10 @@ fun ZestPosApp(viewModel: PosViewModel) {
                     viewModel.emitMessage("No app available to share the bill.")
                 }
             },
-            onDismiss = viewModel::dismissReceiptPreview
+            onDismiss = viewModel::dismissReceiptPreview,
+            cancelRequiresPin = settings.requireAdminPinForLock && !isAdminUnlocked,
+            onVerifyPin = viewModel::verifyAdminPin,
+            onCancelBill = { reason -> viewModel.cancelSale(sale, reason) }
         )
     }
 }

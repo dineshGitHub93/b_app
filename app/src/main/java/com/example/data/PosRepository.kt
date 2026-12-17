@@ -31,6 +31,14 @@ class PosRepository(private val dao: PosDao) {
     fun observeSalesForDate(dateKey: String): Flow<List<SaleWithItems>> =
         dao.observeSalesByDate(dateKey)
 
+    fun observeSalesInRange(startKey: String, endKey: String): Flow<List<SaleWithItems>> =
+        dao.observeSalesInRange(startKey, endKey)
+
+    suspend fun getSaleWithItems(saleId: Long): SaleWithItems? = dao.getSaleWithItems(saleId)
+
+    suspend fun cancelSale(saleId: Long, reason: String): Boolean =
+        dao.cancelSale(saleId, reason.trim().ifBlank { "Cancelled" }, System.currentTimeMillis())
+
     suspend fun getSalesForDateOnce(dateKey: String): List<SaleWithItems> =
         dao.getSalesByDateOnce(dateKey)
 

@@ -73,6 +73,55 @@ interface PosDao {
     @Query("SELECT * FROM sales ORDER BY timestampMillis DESC LIMIT 100")
     fun observeRecentSales(): Flow<List<SaleWithItems>>
 
+    @Transaction
+    @Query("SELECT * FROM sales WHERE dateKey BETWEEN :startKey AND :endKey ORDER BY timestampMillis DESC")
+    fun observeSalesInRange(startKey: String, endKey: String): Flow<List<SaleWithItems>>
+
+    @Transaction
+    @Query("SELECT * FROM sales WHERE dateKey BETWEEN :startKey AND :endKey ORDER BY timestampMillis ASC")
+    suspend fun getSalesInRangeOnce(startKey: String, endKey: String): List<SaleWithItems>
+
+    @Transaction
+    @Query("SELECT * FROM sales WHERE id = :saleId LIMIT 1")
+    suspend fun getSaleWithItems(saleId: Long): SaleWithItems?
+
+    @Update
+    suspend fun updateSale(sale: SaleEntity)
+
+    /**
+     * Marks a bill as cancelled (kept for audit, excluded from totals) and returns
+     * tracked items to stock. Returns false if the bill doesn't exist or is already cancelled.
+     */
+    @Transaction
+    suspend fun cancelSale(saleId: Long, reason: String, nowMillis: Long): Boolean {
+        val existing = getSaleWithItems(saleId) ?: return false
+        if (existing.sale.isCancelled) return false
+        updateSale(
+            existing.sale.copy(
+                isCancelled = true,
+                cancelledAtMillis = nowMillis,
+                cancelReason = reason
+            )
+        )
+        for (item in existing.items) {
+            val product = getProductById(item.productId) ?: continue
+            if (!product.trackStock) continue
+            val newQty = product.stockQty + item.quantity
+            updateProduct(product.copy(stockQty = newQty))
+            insertStockAdjustment(
+                StockAdjustmentEntity(
+                    productId = product.id,
+                    productName = product.name,
+                    deltaQty = item.quantity,
+                    newQty = newQty,
+                    reason = "BILL CANCELLED",
+                    timestampMillis = nowMillis
+                )
+            )
+        }
+        return true
+    }
+
     @Query("SELECT COUNT(*) FROM sales WHERE dateKey = :dateKey")
     suspend fun getSaleCountForDate(dateKey: String): Int
 

@@ -16,9 +16,12 @@ object CsvReportExporter {
 
     fun buildDailySalesCsv(
         dateKey: String,
-        sales: List<SaleWithItems>,
+        allSales: List<SaleWithItems>,
         settings: ShopSettings
     ): String {
+        // Cancelled bills are listed for audit but never counted in totals.
+        val sales = allSales.filterNot { it.sale.isCancelled }
+        val cancelled = allSales.filter { it.sale.isCancelled }
         val totalOrders = sales.size
         val totalItems = sales.sumOf { it.sale.itemCount }
         val grossSubtotal = sales.sumOf { it.sale.subtotalCents }
@@ -35,10 +38,10 @@ object CsvReportExporter {
         val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
         return buildString {
-            appendLine("Daily Sales Summary Report")
+            appendLine("Sales Summary Report")
             appendLine("Shop Name,${csvEscape(settings.shopName)}")
             if (settings.gstin.isNotBlank()) appendLine("GSTIN,${csvEscape(settings.gstin)}")
-            appendLine("Report Date,${csvEscape(dateKey)}")
+            appendLine("Report Period,${csvEscape(dateKey)}")
             appendLine("Currency,INR")
             appendLine("Total Orders,$totalOrders")
             appendLine("Total Items Sold,$totalItems")
@@ -53,16 +56,21 @@ object CsvReportExporter {
             appendLine("Cash Sales,${MoneyUtils.formatPlainDecimal(cashTotal)}")
             appendLine("Card Sales,${MoneyUtils.formatPlainDecimal(cardTotal)}")
             appendLine("UPI / Digital Sales,${MoneyUtils.formatPlainDecimal(upiTotal)}")
+            appendLine("Cancelled Bills,${cancelled.size}")
+            appendLine("Cancelled / Refunded Amount,${MoneyUtils.formatPlainDecimal(cancelled.sumOf { it.sale.totalCents })}")
             appendLine()
-            appendLine("Receipt Number,Time,Payment Method,Item Name,Category,Quantity,Unit Price,Line Total,Receipt Discount,GST Rate %,Taxable Value,CGST,SGST,Round Off,Receipt Total,Printed Via BT")
+            appendLine("Receipt Number,Date,Status,Cancel Reason,Time,Payment Method,Item Name,Category,Quantity,Unit Price,Line Total,Receipt Discount,GST Rate %,Taxable Value,CGST,SGST,Round Off,Receipt Total,Printed Via BT")
 
-            for (entry in sales) {
+            for (entry in allSales) {
                 val sale = entry.sale
                 val timeStr = timeFmt.format(Date(sale.timestampMillis))
                 if (entry.items.isEmpty()) {
                     appendLine(
                         listOf(
                             csvEscape(sale.receiptNumber),
+                            csvEscape(sale.dateKey),
+                            if (sale.isCancelled) "CANCELLED" else "COMPLETED",
+                            csvEscape(sale.cancelReason),
                             csvEscape(timeStr),
                             csvEscape(sale.paymentMethod),
                             "",
@@ -85,6 +93,9 @@ object CsvReportExporter {
                         appendLine(
                             listOf(
                                 csvEscape(sale.receiptNumber),
+                                csvEscape(sale.dateKey),
+                                if (sale.isCancelled) "CANCELLED" else "COMPLETED",
+                                csvEscape(sale.cancelReason),
                                 csvEscape(timeStr),
                                 csvEscape(sale.paymentMethod),
                                 csvEscape(item.productName),

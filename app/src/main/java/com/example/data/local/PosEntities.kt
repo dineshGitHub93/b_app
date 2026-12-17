@@ -50,7 +50,11 @@ data class SaleEntity(
     /** true when item prices on this bill included GST. */
     val gstInclusive: Boolean = false,
     /** Rounding adjustment added to reach the final total (can be negative). */
-    val roundOffCents: Long = 0
+    val roundOffCents: Long = 0,
+    /** Cancelled/refunded bills are kept for audit but excluded from sales and GST totals. */
+    val isCancelled: Boolean = false,
+    val cancelledAtMillis: Long = 0,
+    val cancelReason: String = ""
 ) {
     /** Value of goods before GST, after discount. */
     val taxableValueCents: Long get() = totalCents - roundOffCents - taxCents
