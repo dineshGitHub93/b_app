@@ -101,6 +101,9 @@ object EscPosReceiptBuilder {
         if (settings.shopPhone.isNotBlank()) lines += ReceiptLine("Ph: ${asciiSafe(settings.shopPhone)}", center = true)
         if (settings.gstin.isNotBlank()) lines += ReceiptLine("GSTIN: ${settings.gstin}", center = true)
         lines += ReceiptLine(if (settings.gstin.isNotBlank()) "TAX INVOICE" else "BILL", center = true, bold = true)
+        if (sale.isCancelled) {
+            lines += ReceiptLine("*** CANCELLED / REFUNDED ***", center = true, bold = true)
+        }
         lines += divider
         lines += ReceiptLine("Bill No: ${sale.receiptNumber}")
         lines += ReceiptLine(twoColumnLine(dateStr, "Mode: ${paymentLabel(sale.paymentMethod)}", width))
@@ -137,6 +140,13 @@ object EscPosReceiptBuilder {
         if (sale.paymentMethod == "CASH") {
             lines += ReceiptLine(twoColumnLine("Cash received", amount(sale.amountTenderedCents), width))
             lines += ReceiptLine(twoColumnLine("Change returned", amount(sale.changeCents), width))
+        }
+        if (sale.isCancelled) {
+            val cancelledAt = SimpleDateFormat("dd-MM-yyyy hh:mm a", Locale.US).format(Date(sale.cancelledAtMillis))
+            lines += divider
+            lines += ReceiptLine(twoColumnLine("REFUNDED", "$curAscii ${amount(sale.totalCents)}", width), bold = true)
+            lines += ReceiptLine("Cancelled: $cancelledAt")
+            wrap(asciiSafe("Reason: ${sale.cancelReason}"), width).forEach { lines += ReceiptLine(it) }
         }
         lines += divider
         wrap(asciiSafe(settings.receiptFooter), width).filter { it.isNotBlank() }

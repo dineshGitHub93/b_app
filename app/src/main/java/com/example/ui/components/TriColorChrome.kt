@@ -1,5 +1,20 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.rounded.Share
 
@@ -44,10 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -321,8 +333,14 @@ fun ReceiptPreviewSheet(
     isPrinting: Boolean,
     onPrintClick: () -> Unit,
     onShareClick: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** Whether the admin PIN must be entered to cancel (staff mode). */
+    cancelRequiresPin: Boolean = false,
+    onVerifyPin: (String) -> Boolean = { true },
+    /** Null hides the cancel option. */
+    onCancelBill: ((reason: String) -> Unit)? = null
 ) {
+    var showCancelDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val receiptText = remember(saleWithItems, settings) {
         EscPosReceiptBuilder.buildTextPreview(saleWithItems, settings)
@@ -382,6 +400,28 @@ fun ReceiptPreviewSheet(
             }
 
             Spacer(Modifier.height(12.dp))
+
+            if (sale.isCancelled) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            "Cancelled • ${MoneyUtils.formatMoney(sale.totalCents, settings.currencySymbol)} refunded by ${EscPosReceiptBuilder.paymentLabel(sale.paymentMethod)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Text(
+                            "${MoneyUtils.formatDateTime(sale.cancelledAtMillis)} • ${sale.cancelReason}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
 
             // Thermal paper preview card
             Surface(
@@ -503,6 +543,131 @@ fun ReceiptPreviewSheet(
                     Text("New bill", maxLines = 1)
                 }
             }
+
+            if (onCancelBill != null && !sale.isCancelled) {
+                Spacer(Modifier.height(6.dp))
+                TextButton(
+                    onClick = { showCancelDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cancel_bill_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.Block,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Cancel / refund this bill", color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
+
+    if (showCancelDialog && onCancelBill != null) {
+        CancelBillDialog(
+            receiptNumber = sale.receiptNumber,
+            refundText = "${MoneyUtils.formatMoney(sale.totalCents, settings.currencySymbol)} by ${EscPosReceiptBuilder.paymentLabel(sale.paymentMethod)}",
+            requiresPin = cancelRequiresPin,
+            onVerifyPin = onVerifyPin,
+            onConfirm = { reason ->
+                showCancelDialog = false
+                onCancelBill(reason)
+            },
+            onDismiss = { showCancelDialog = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CancelBillDialog(
+    receiptNumber: String,
+    refundText: String,
+    requiresPin: Boolean,
+    onVerifyPin: (String) -> Boolean,
+    onConfirm: (reason: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val reasons = listOf("Wrong items billed", "Customer returned", "Duplicate bill", "Other")
+    var selectedReason by remember { mutableStateOf<String?>(null) }
+    var otherText by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf(false) }
+    val finalReason = if (selectedReason == "Other") otherText.trim() else selectedReason.orEmpty()
+    val canConfirm = finalReason.isNotBlank() && (!requiresPin || pin.length >= 4)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Cancel bill $receiptNumber?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Refund $refundText to the customer. Tracked items go back to stock and " +
+                        "the bill is removed from sales and GST totals. This can't be undone.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text("Reason", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    reasons.forEach { reason ->
+                        FilterChip(
+                            selected = selectedReason == reason,
+                            onClick = { selectedReason = reason },
+                            label = { Text(reason) }
+                        )
+                    }
+                }
+                if (selectedReason == "Other") {
+                    OutlinedTextField(
+                        value = otherText,
+                        onValueChange = { otherText = it.take(60) },
+                        label = { Text("Reason") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (requiresPin) {
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = {
+                            pin = it.filter { c -> c.isDigit() }.take(8)
+                            pinError = false
+                        },
+                        label = { Text("Admin PIN") },
+                        isError = pinError,
+                        supportingText = if (pinError) {
+                            { Text("Wrong PIN") }
+                        } else null,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (requiresPin && !onVerifyPin(pin)) {
+                        pinError = true
+                    } else {
+                        onConfirm(finalReason)
+                    }
+                },
+                enabled = canConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) { Text("Cancel bill") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Keep bill") }
+        }
+    )
 }

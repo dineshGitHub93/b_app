@@ -56,7 +56,7 @@ jobs:
           ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
 
       - name: Billing math tests
-        run: ./gradlew testDebugUnitTest --tests 'com.example.BillingMathTest' --tests 'com.example.ReceiptLayoutTest' 2>&1 | tee -a build.log
+        run: ./gradlew testDebugUnitTest --tests 'com.example.BillingMathTest' --tests 'com.example.ReceiptLayoutTest' --tests 'com.example.ReportsAndCancelTest' 2>&1 | tee -a build.log
 
       # Surface Kotlin compile errors as annotations so they are easy to read on the PR.
       - name: Report compile errors
