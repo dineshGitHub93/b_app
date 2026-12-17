@@ -22,8 +22,13 @@ data class ProductEntity(
     val lowStockThreshold: Int = 5,
     val iconKey: String,
     val unitLabel: String = "cup",
-    val isActive: Boolean = true
-)
+    val isActive: Boolean = true,
+    /** false for items made fresh to order (e.g. juices): never out of stock, no stock count. */
+    val trackStock: Boolean = true
+) {
+    val isOutOfStock: Boolean get() = trackStock && stockQty <= 0
+    val isLowStock: Boolean get() = trackStock && stockQty in 1..lowStockThreshold
+}
 
 @Entity(tableName = "sales")
 data class SaleEntity(

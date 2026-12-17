@@ -21,7 +21,8 @@ object EscPosReceiptBuilder {
     private val CMD_ALIGN_CENTER = byteArrayOf(0x1B, 0x61, 0x01)
     private val CMD_BOLD_ON = byteArrayOf(0x1B, 0x45, 0x01)
     private val CMD_BOLD_OFF = byteArrayOf(0x1B, 0x45, 0x00)
-    private val CMD_DOUBLE_SIZE_ON = byteArrayOf(0x1D, 0x21, 0x11)
+    // Double height only: double width halves the characters per line and wraps long shop names.
+    private val CMD_DOUBLE_SIZE_ON = byteArrayOf(0x1D, 0x21, 0x01)
     private val CMD_NORMAL_SIZE = byteArrayOf(0x1D, 0x21, 0x00)
     private val CMD_FEED_AND_CUT = byteArrayOf(0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x03)
 
@@ -33,6 +34,11 @@ object EscPosReceiptBuilder {
     )
 
     fun charsPerLine(paperWidthMm: Int): Int = if (paperWidthMm >= 80) 48 else 32
+
+    /** Characters per line actually used: the manual override from Settings, else from paper width. */
+    fun charsPerLine(settings: ShopSettings): Int =
+        if (settings.printerCharsPerLine in 24..64) settings.printerCharsPerLine
+        else charsPerLine(settings.printerPaperWidthMm)
 
     private fun twoColumnLine(left: String, right: String, width: Int): String {
         val safeRight = right.take(width)
@@ -72,10 +78,13 @@ object EscPosReceiptBuilder {
     }
 
     private fun buildLines(saleWithItems: SaleWithItems, settings: ShopSettings): List<ReceiptLine> {
-        val width = charsPerLine(settings.printerPaperWidthMm)
+        val width = charsPerLine(settings)
         val divider = ReceiptLine("-".repeat(width))
         val sale = saleWithItems.sale
         val cur = settings.currencySymbol
+        // Everything is converted to printer-safe ASCII *before* measuring, so "₹" -> "Rs."
+        // can no longer push a line past the paper edge.
+        val curAscii = asciiSafe(cur)
         val dateStr = SimpleDateFormat("dd-MM-yyyy hh:mm a", Locale.US).format(Date(sale.timestampMillis))
 
         fun amount(cents: Long): String {
@@ -85,10 +94,11 @@ object EscPosReceiptBuilder {
         val halfRate = MoneyUtils.formatPercent(sale.gstRatePercent / 2.0)
 
         val lines = mutableListOf<ReceiptLine>()
-        lines += ReceiptLine(settings.shopName.uppercase(), center = true, bold = true, large = true)
-        wrap(settings.shopAddress, width).filter { it.isNotBlank() }
+        wrap(asciiSafe(settings.shopName.uppercase()).trim(), width)
+            .forEach { lines += ReceiptLine(it, center = true, bold = true, large = true) }
+        wrap(asciiSafe(settings.shopAddress), width).filter { it.isNotBlank() }
             .forEach { lines += ReceiptLine(it, center = true) }
-        if (settings.shopPhone.isNotBlank()) lines += ReceiptLine("Ph: ${settings.shopPhone}", center = true)
+        if (settings.shopPhone.isNotBlank()) lines += ReceiptLine("Ph: ${asciiSafe(settings.shopPhone)}", center = true)
         if (settings.gstin.isNotBlank()) lines += ReceiptLine("GSTIN: ${settings.gstin}", center = true)
         lines += ReceiptLine(if (settings.gstin.isNotBlank()) "TAX INVOICE" else "BILL", center = true, bold = true)
         lines += divider
@@ -97,7 +107,7 @@ object EscPosReceiptBuilder {
         lines += divider
         lines += ReceiptLine(twoColumnLine("Item", "Amount", width), bold = true)
         for (item in saleWithItems.items) {
-            wrap(item.productName, width).forEach { lines += ReceiptLine(it) }
+            wrap(asciiSafe(item.productName), width).forEach { lines += ReceiptLine(it) }
             lines += ReceiptLine(
                 twoColumnLine("  ${item.quantity} x ${amount(item.unitPriceCents)}", amount(item.lineTotalCents), width)
             )
@@ -118,7 +128,7 @@ object EscPosReceiptBuilder {
         }
         lines += divider
         lines += ReceiptLine(
-            twoColumnLine("TOTAL", MoneyUtils.formatMoney(sale.totalCents, cur), width),
+            twoColumnLine("TOTAL", "$curAscii ${amount(sale.totalCents)}", width),
             bold = true
         )
         if (sale.taxCents > 0 && sale.gstInclusive) {
@@ -129,7 +139,7 @@ object EscPosReceiptBuilder {
             lines += ReceiptLine(twoColumnLine("Change returned", amount(sale.changeCents), width))
         }
         lines += divider
-        wrap(settings.receiptFooter, width).filter { it.isNotBlank() }
+        wrap(asciiSafe(settings.receiptFooter), width).filter { it.isNotBlank() }
             .forEach { lines += ReceiptLine(it, center = true) }
         return lines
     }
@@ -143,7 +153,7 @@ object EscPosReceiptBuilder {
 
     /** Plain-text bill, exactly as printed (ASCII, fixed width). */
     fun buildTextPreview(saleWithItems: SaleWithItems, settings: ShopSettings): String {
-        val width = charsPerLine(settings.printerPaperWidthMm)
+        val width = charsPerLine(settings)
         return buildString {
             for (line in buildLines(saleWithItems, settings)) {
                 val text = asciiSafe(line.text)
@@ -173,26 +183,31 @@ object EscPosReceiptBuilder {
     }
 
     fun buildTestTicketBytes(settings: ShopSettings): ByteArray {
-        val width = charsPerLine(settings.printerPaperWidthMm)
-        val divider = "=".repeat(width) + "\n"
+        val width = charsPerLine(settings)
         val out = ByteArrayOutputStream()
-        fun writeText(str: String) {
-            out.write(asciiSafe(str).toByteArray(Charsets.US_ASCII))
+        fun writeLine(str: String) {
+            out.write((asciiSafe(str) + "\n").toByteArray(Charsets.US_ASCII))
         }
         out.write(CMD_INIT)
         out.write(CMD_ALIGN_CENTER)
         out.write(CMD_BOLD_ON)
-        writeText("${settings.shopName}\n")
+        writeLine(settings.shopName.take(width))
         out.write(CMD_BOLD_OFF)
-        writeText("Bluetooth Printer Test\n")
-        writeText(divider)
+        writeLine("Printer test")
         out.write(CMD_ALIGN_LEFT)
-        writeText("${twoColumnLine("Paper width", "${settings.printerPaperWidthMm}mm ($width cols)", width)}\n")
-        writeText("${twoColumnLine("Sample amount", MoneyUtils.formatMoney(123450, settings.currencySymbol), width)}\n")
-        writeText("${twoColumnLine("Status", "CONNECTED", width)}\n")
-        writeText(divider)
-        out.write(CMD_ALIGN_CENTER)
-        writeText("ZestPOS Billing\n")
+        writeLine("=".repeat(width))
+        writeLine(twoColumnLine("Now using", "$width chars/line", width))
+        writeLine(twoColumnLine("Sample TOTAL", "Rs. 1,23,456.50", width))
+        writeLine("=".repeat(width))
+        writeLine("Find the longest line below that")
+        writeLine("prints on ONE line without")
+        writeLine("wrapping. Pick that number in")
+        writeLine("Settings > Characters per line.")
+        writeLine("")
+        for (n in listOf(32, 42, 48)) {
+            val label = "$n|"
+            writeLine(label + "-".repeat(n - label.length - 1) + "|")
+        }
         out.write(CMD_FEED_AND_CUT)
         return out.toByteArray()
     }

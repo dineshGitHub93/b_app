@@ -85,6 +85,7 @@ fun SettingsScreen(
     onSelectPrinter: (BtPrinterDevice) -> Unit,
     onClearPrinter: () -> Unit,
     onPrinterConfigChange: (paperWidthMm: Int, autoPrint: Boolean) -> Unit,
+    onPrinterCharsPerLineChange: (Int) -> Unit,
     onTestPrint: () -> Unit,
     onSaveShopProfile: (ShopProfileUpdate) -> Unit,
     onRequirePinToggle: (Boolean) -> Unit,
@@ -215,9 +216,11 @@ fun SettingsScreen(
                                 )
                                 Text(
                                     text = if (settings.printerAddress.isNotBlank()) settings.printerAddress
-                                    else "Pair printer in Android Bluetooth or scan below",
+                                    else "Tap Scan, or pair it in phone Bluetooth settings",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -238,26 +241,48 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ChoiceTile(
-                        label = "58 mm (2 inch)",
+                        label = "58 mm · 2\"",
                         selected = settings.printerPaperWidthMm == 58,
                         onClick = { onPrinterConfigChange(58, settings.autoPrintReceipt) },
                         modifier = Modifier.weight(1f)
                     )
                     ChoiceTile(
-                        label = "80 mm (3 inch)",
+                        label = "80 mm · 3\"",
                         selected = settings.printerPaperWidthMm == 80,
                         onClick = { onPrinterConfigChange(80, settings.autoPrintReceipt) },
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
+
+                Text("Characters per line", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "Lines wrapping or not reaching the edge? Print a test page and pick the number that fits.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0 to "Auto", 32 to "32", 42 to "42", 48 to "48").forEach { (chars, label) ->
+                        ChoiceTile(
+                            label = label,
+                            selected = settings.printerCharsPerLine == chars,
+                            onClick = { onPrinterCharsPerLineChange(chars) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Auto-print after billing", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             "Print the receipt as soon as a bill is completed",
@@ -273,54 +298,73 @@ fun SettingsScreen(
                     )
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
 
+                // Two equal buttons on one row, test print full width below:
+                // three buttons side by side don't fit on a phone.
+                val compactPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = onRefreshPairedPrinters,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = compactPadding
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Paired")
+                        Text("Paired list", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     OutlinedButton(
                         onClick = {
                             if (isScanningPrinters) onStopScanPrinters() else onStartScanPrinters()
                         },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = compactPadding
                     ) {
                         if (isScanningPrinters) {
-                            CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(6.dp))
-                            Text("Stop")
+                            Text("Stop scan", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
-                            Icon(Icons.Rounded.BluetoothSearching, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.BluetoothSearching, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Scan")
+                            Text("Scan", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                }
 
-                    Button(
-                        onClick = onTestPrint,
-                        enabled = !isPrinting && settings.printerAddress.isNotBlank(),
-                        modifier = Modifier.weight(1f).testTag("test_print_button"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.secondary,
-                            contentColor = MaterialTheme.colorScheme.onSecondary
-                        )
-                    ) {
-                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Test")
-                    }
+                Spacer(Modifier.height(8.dp))
+
+                Button(
+                    onClick = onTestPrint,
+                    enabled = !isPrinting && settings.printerAddress.isNotBlank(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("test_print_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = compactPadding,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    )
+                ) {
+                    Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (settings.printerAddress.isNotBlank()) "Print test page" else "Select a printer to test",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 if (combinedPrinters.isNotEmpty()) {
